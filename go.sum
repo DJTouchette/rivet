@@ -29,8 +29,8 @@ github.com/djtouchette/recon v0.13.2 h1:PdT7mZT+Tdi/04sZ82ghFUVku/06MTdhIhKyC1xI
 github.com/djtouchette/recon v0.13.2/go.mod h1:yFsZJT9FiYoGR8q4FzyDuSwRKhYFp7XE//WGZZvL944=
 github.com/djtouchette/vaulty v0.4.0 h1:BIEVMEHS/OFvLZcY4a5HxCGDBMsO6pfBYNuHZLsBcsw=
 github.com/djtouchette/vaulty v0.4.0/go.mod h1:xStYbWtFYLTajuIwxrJwsL9szkPgCI8PaT3mdhbfpK8=
-github.com/djtouchette/witness v0.6.0 h1:3uQB/81VrD7JAIY48bUzwec6+FObzhrKK8KKXeBqZs8=
-github.com/djtouchette/witness v0.6.0/go.mod h1:zi1kghoIkm+twSqR4YxAqwNzNjqOiFq/4Oo7aiiHYGo=
+github.com/djtouchette/witness v0.7.0 h1:kUq8Jf4jsEFWvPwZoNplEMev+b51fGnupEh8pr0f9B4=
+github.com/djtouchette/witness v0.7.0/go.mod h1:zi1kghoIkm+twSqR4YxAqwNzNjqOiFq/4Oo7aiiHYGo=
 github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkpeCY=
 github.com/dustin/go-humanize v1.0.1/go.mod h1:Mu1zIs6XwVuF/gI1OepvI0qD18qycQx+mFykh5fBlto=
 github.com/godbus/dbus/v5 v5.2.2 h1:TUR3TgtSVDmjiXOgAAyaZbYmIeP3DPkld3jgKGV8mXQ=

@@ -28,6 +28,11 @@ type Request struct {
 	ID      json.RawMessage `json:"id,omitempty"` // nil for notifications
 	Method  string          `json:"method"`
 	Params  json.RawMessage `json:"params,omitempty"`
+
+	// Set while routing: the client that sent it, and whether it came in the
+	// per-request-metadata era (2026-07-28).
+	client clientState
+	modern bool
 }
 
 // Response is a JSON-RPC 2.0 response.
@@ -40,8 +45,9 @@ type Response struct {
 
 // RPCError is a JSON-RPC 2.0 error object.
 type RPCError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
+	Code    int         `json:"code"`
+	Message string      `json:"message"`
+	Data    interface{} `json:"data,omitempty"`
 }
 
 // ---------------------------------------------------------------------------
@@ -57,7 +63,15 @@ type initializeResult struct {
 	ProtocolVersion string             `json:"protocolVersion"`
 	Capabilities    serverCapabilities `json:"capabilities"`
 	ServerInfo      serverInfo         `json:"serverInfo"`
+	Instructions    string             `json:"instructions,omitempty"`
 }
+
+// serverInstructions is what clients put in front of the model before any tool
+// is called, so it carries the one thing that must not be missed.
+const serverInstructions = "Rivet holds this project's business rules (intent) and its context docs. " +
+	"Rules in .rivet/intent/ are requirements ratified by people: call rivet.intent with the path of each file before changing business logic, and with {\"changes\": true} before reporting done. " +
+	"If a change would break a rule, stop and ask the user. Draft new or changed rules with rivet.intent-propose, never by editing .rivet/intent/; only the user can approve them. " +
+	"For background on an area, call rivet.context-recommend."
 
 type serverCapabilities struct {
 	Tools     *toolsCapability     `json:"tools,omitempty"`
@@ -181,26 +195,6 @@ type resourceContent struct {
 // Server
 // ---------------------------------------------------------------------------
 
-// Server is a Rivet MCP server that exposes capabilities as tools and
-// context documents as resources over JSON-RPC 2.0 stdio.
-// learnNudgeThreshold is the number of recon investigation calls
-// before the server appends a learn nudge to tool responses.
-const learnNudgeThreshold = 5
-
-// contextFirstMessage is appended to the first recon tool response if
-// Claude hasn't called rivet.context-show yet in this session.
-const contextFirstMessage = "\n\n---\n[rivet] You're using recon tools without reading context docs first. " +
-	"Call rivet.context-recommend with your task description, then rivet.context-show — " +
-	"the answer may already be documented. Only use recon if context docs don't cover it."
-
-// learnNudgeMessage is appended to recon tool responses when the
-// threshold is reached without a rivet.learn call.
-const learnNudgeMessage = "\n\n---\n[rivet] You have made multiple recon calls without recording findings. " +
-	"You MUST record non-obvious findings — hidden dependencies, performance traps, " +
-	"implicit ordering, gotchas — so future sessions don't rediscover them. " +
-	"Call rivet.learn now with a title and observation; entries land in .rivet/learnings/ " +
-	"and are later promoted into context docs."
-
 // defaultLearningsDir is where the MCP server writes learning-log entries.
 const defaultLearningsDir = ".rivet/learnings"
 
@@ -215,17 +209,8 @@ const promoteMessage = `
 ---
 [rivet] The learning log has %d active entries (threshold: %d). Review them and promote the high-value ones into context docs. Run /rivet-promote-learnings if your harness has it, or 'rivet learnings promote <name> --to <doc>' from the CLI, or inspect the entries in %s.`
 
-// reconInvestigationTools are the recon tools that indicate active investigation
-// (not just a refresh or overview).
-var reconInvestigationTools = map[string]bool{
-	"recon.grep":    true,
-	"recon.search":  true,
-	"recon.related": true,
-	"recon.context": true,
-	"recon.symbols": true,
-	"recon.docs":    true,
-}
-
+// Server is a Rivet MCP server that exposes capabilities as tools and
+// context documents as resources over JSON-RPC 2.0 stdio.
 type Server struct {
 	registry     *capabilities.Registry
 	executor     *capabilities.Executor
@@ -252,9 +237,9 @@ type Server struct {
 	conn   *conn
 	elicit Elicitor
 
-	// Session state for nudging.
-	reconCallsSinceLearn int
-	contextShown         bool // true after rivet.context-show is called
+	// Approval prompts awaiting an answer, by the requestState they were sent
+	// with (2026-07-28 clients only).
+	approvals map[string]*approval
 }
 
 // NewServer creates an MCP server backed by the given registry, executor,
@@ -327,7 +312,7 @@ func (s *Server) SetLogger(l *log.Logger) {
 // responses to out. It blocks until in is closed or a read error occurs.
 func (s *Server) Serve(in io.Reader, out io.Writer) error {
 	scanner := bufio.NewScanner(in)
-	scanner.Buffer(make([]byte, 0, 1024*1024), 1024*1024)
+	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	s.conn = &conn{scanner: scanner, out: out}
 	defer func() { s.conn = nil }()
 
@@ -399,6 +384,10 @@ func (s *Server) writeResponse(out io.Writer, resp Response) {
 }
 
 func (s *Server) handleRequest(req *Request) *Response {
+	if meta := requestMeta(req); isModern(req, meta) {
+		return s.handleModern(req, meta)
+	}
+	req.client = s.client
 	switch req.Method {
 	case "initialize":
 		return s.handleInitialize(req)
@@ -413,12 +402,12 @@ func (s *Server) handleRequest(req *Request) *Response {
 	case "resources/read":
 		return s.handleResourcesRead(req)
 	default:
-		return &Response{
-			JSONRPC: "2.0",
-			ID:      req.ID,
-			Error:   &RPCError{Code: -32601, Message: fmt.Sprintf("Method not found: %s", req.Method)},
-		}
+		return methodNotFound(req)
 	}
+}
+
+func (s *Server) capabilities() serverCapabilities {
+	return serverCapabilities{Tools: &toolsCapability{}, Resources: &resourcesCapability{}}
 }
 
 // ---------------------------------------------------------------------------
@@ -430,24 +419,17 @@ func (s *Server) handleInitialize(req *Request) *Response {
 	_ = json.Unmarshal(req.Params, &params)
 	s.client = clientState{
 		version:     negotiateVersion(params.ProtocolVersion),
-		elicitation: params.Capabilities.Elicitation != nil,
-		name:        params.ClientInfo.Name,
-	}
-	// Codex sends name "codex-mcp-client" and title "Codex"; the title is
-	// what a person reading an approval record recognises.
-	if params.ClientInfo.Title != "" {
-		s.client.name = params.ClientInfo.Title
+		elicitation: offersFormElicitation(params.Capabilities.Elicitation),
+		name:        params.ClientInfo.displayName(),
 	}
 	return &Response{
 		JSONRPC: "2.0",
 		ID:      req.ID,
 		Result: initializeResult{
 			ProtocolVersion: s.client.version,
-			Capabilities: serverCapabilities{
-				Tools:     &toolsCapability{},
-				Resources: &resourcesCapability{},
-			},
-			ServerInfo: serverInfo{Name: "rivet", Version: s.version},
+			Capabilities:    s.capabilities(),
+			ServerInfo:      serverInfo{Name: "rivet", Version: s.version},
+			Instructions:    serverInstructions,
 		},
 	}
 }
@@ -460,8 +442,117 @@ func (s *Server) handleToolsList(req *Request) *Response {
 	caps := s.registry.List()
 	tools := make([]Tool, 0, len(caps)+2)
 
-	// Built-in rivet tools for context discovery.
+	// Built-in rivet tools, business rules first.
 	tools = append(tools,
+		Tool{
+			Name: "rivet.intent",
+			Description: "[safe] Business rules (intent) the code must keep — ratified by people, so they are requirements, not descriptions. " +
+				"Call BEFORE changing business logic. Give exactly one of: 'path' (rules governing a file and markers in it), 'id' (one rule, e.g. 'BIL-001', with the code and tests enforcing it), " +
+				"'query' (rules relevant to a task), or 'changes'/'since'/'staged' (rules your change touches and the tests that verify them — run those tests). No arguments lists every intent doc. " +
+				"If a change would break a rule, stop and ask the user. To write or change a rule, draft it with rivet.intent-propose for the user to approve; never edit .rivet/intent/ directly.",
+			InputSchema: inputSchema{
+				Type: "object",
+				Properties: map[string]interface{}{
+					"path": map[string]interface{}{
+						"type":        "string",
+						"description": "A file path relative to the project root (e.g. 'services/billing/invoice.go').",
+					},
+					"id": map[string]interface{}{
+						"type":        "string",
+						"description": "A rule ID (e.g. 'BIL-001').",
+					},
+					"query": map[string]interface{}{
+						"type":        "string",
+						"description": "A task description or keywords (e.g. 'refund an issued invoice').",
+					},
+					"changes": map[string]interface{}{
+						"type":        "boolean",
+						"description": "Analyse the working tree (staged, unstaged, untracked) against HEAD.",
+					},
+					"since": map[string]interface{}{
+						"type":        "string",
+						"description": "Analyse every change since this git ref's merge-base with HEAD (e.g. 'main').",
+					},
+					"staged": map[string]interface{}{
+						"type":        "boolean",
+						"description": "Analyse staged changes only.",
+					},
+				},
+			},
+		},
+		Tool{
+			Name: "rivet.intent-propose",
+			Description: "[guarded] Draft a business rule — add a new one, amend one, or retire one — for a PERSON to approve. " +
+				"Writes a complete, ready-to-apply proposal to .rivet/intent/proposals/; it is not a rule until the user approves it (rivet.intent-approve asks them), so the code must keep meeting the current rules meanwhile. " +
+				"Use it when the user asks you to write or change a rule, when you find an unwritten rule the code clearly depends on, or when code and a rule conflict and the rule looks wrong. " +
+				"New rules get the next free ID automatically. Write the statement as a requirement in business terms, and always give the business reason. Never edit .rivet/intent/ directly.",
+			InputSchema: inputSchema{
+				Type: "object",
+				Properties: map[string]interface{}{
+					"change": map[string]interface{}{
+						"type":        "string",
+						"enum":        []string{rivetctx.ProposeAdd, rivetctx.ProposeAmend, rivetctx.ProposeRetire},
+						"description": "add | amend | retire",
+					},
+					"doc": map[string]interface{}{
+						"type":        "string",
+						"description": "Intent doc to add the rule to (e.g. 'intent/billing'); a name that doesn't exist yet creates that doc on approval. For amend/retire it defaults to the doc defining rule_id.",
+					},
+					"rule_id": map[string]interface{}{
+						"type":        "string",
+						"description": "The rule to amend or retire (e.g. 'BIL-010'). Omit for add.",
+					},
+					"class": map[string]interface{}{
+						"type":        "string",
+						"enum":        []string{string(rivetctx.RuleInvariant), string(rivetctx.RulePolicy)},
+						"description": "invariant (must always hold; breaking it is a defect) or policy (a business decision that may change). Defaults to invariant for add, the current class for amend.",
+					},
+					"statement": map[string]interface{}{
+						"type":        "string",
+						"description": "The rule as it should read, one or two sentences (required for add and amend).",
+					},
+					"why": map[string]interface{}{
+						"type":        "string",
+						"description": "The business reason — for retire, why it no longer applies. Say who asked if a person did.",
+					},
+					"enforcement": map[string]interface{}{
+						"type":        "string",
+						"description": "Optional. 'manual — <who or what checks it>' for a rule enforced outside the code, or 'pending' for a known gap. Omit when code will enforce it.",
+					},
+					"scope": map[string]interface{}{
+						"type":        "string",
+						"enum":        []string{string(rivetctx.IntentScopeDomain), string(rivetctx.IntentScopeCrossCutting)},
+						"description": "Only when adding to a new doc: domain (default) or cross-cutting.",
+					},
+					"evidence": map[string]interface{}{
+						"type":        "string",
+						"description": "What prompted it: the code (file:line), a ticket, the user's words (optional).",
+					},
+					"author": map[string]interface{}{
+						"type":        "string",
+						"description": "Who is proposing (optional).",
+					},
+				},
+				Required: []string{"change", "why"},
+			},
+		},
+		Tool{
+			Name: "rivet.intent-approve",
+			Description: "[guarded] Ask the USER to ratify a drafted intent proposal. Rivet shows them the exact change in a confirmation prompt from their MCP client; " +
+				"only their answer can approve it — you cannot see or answer that prompt, and nothing you pass can approve on their behalf. " +
+				"Call it when the user wants to approve a proposal (after rivet.intent-propose, or one listed by 'rivet intent proposals'). " +
+				"If they decline or dismiss it, nothing changes; ask whether they want it redrafted or rejected.",
+			InputSchema: inputSchema{
+				Type: "object",
+				Properties: map[string]interface{}{
+					"proposal": map[string]interface{}{
+						"type":        "string",
+						"description": "The proposal name from rivet.intent-propose's reply (e.g. 'add-bil-012-46d767'), or its short suffix ('46d767').",
+					},
+				},
+				Required: []string{"proposal"},
+			},
+		},
 		Tool{
 			Name:        "rivet.context-list",
 			Description: "[safe] List all available context documents (domains, modules, paradigms)",
@@ -601,115 +692,6 @@ func (s *Server) handleToolsList(req *Request) *Response {
 			},
 		},
 		Tool{
-			Name: "rivet.intent",
-			Description: "[safe] Business rules (intent) the code must keep — ratified by people, so they are requirements, not descriptions. " +
-				"Call BEFORE changing business logic. Give exactly one of: 'path' (rules governing a file and markers in it), 'id' (one rule, e.g. 'BIL-001', with the code and tests enforcing it), " +
-				"'query' (rules relevant to a task), or 'changes'/'since'/'staged' (rules your change touches and the tests that verify them — run those tests). No arguments lists every intent doc. " +
-				"If a change would break a rule, stop and ask the user. To write or change a rule, draft it with rivet.intent-propose for the user to approve; never edit .rivet/intent/ directly.",
-			InputSchema: inputSchema{
-				Type: "object",
-				Properties: map[string]interface{}{
-					"path": map[string]interface{}{
-						"type":        "string",
-						"description": "A file path relative to the project root (e.g. 'services/billing/invoice.go').",
-					},
-					"id": map[string]interface{}{
-						"type":        "string",
-						"description": "A rule ID (e.g. 'BIL-001').",
-					},
-					"query": map[string]interface{}{
-						"type":        "string",
-						"description": "A task description or keywords (e.g. 'refund an issued invoice').",
-					},
-					"changes": map[string]interface{}{
-						"type":        "boolean",
-						"description": "Analyse the working tree (staged, unstaged, untracked) against HEAD.",
-					},
-					"since": map[string]interface{}{
-						"type":        "string",
-						"description": "Analyse every change since this git ref's merge-base with HEAD (e.g. 'main').",
-					},
-					"staged": map[string]interface{}{
-						"type":        "boolean",
-						"description": "Analyse staged changes only.",
-					},
-				},
-			},
-		},
-		Tool{
-			Name: "rivet.intent-propose",
-			Description: "[guarded] Draft a business rule — add a new one, amend one, or retire one — for a PERSON to approve. " +
-				"Writes a complete, ready-to-apply proposal to .rivet/intent/proposals/; it is not a rule until the user approves it with 'rivet intent approve' in their terminal, so the code must keep meeting the current rules meanwhile. " +
-				"Use it when the user asks you to write or change a rule, when you find an unwritten rule the code clearly depends on, or when code and a rule conflict and the rule looks wrong. " +
-				"New rules get the next free ID automatically. Write the statement as a requirement in business terms, and always give the business reason. Never edit .rivet/intent/ directly and never run approve yourself.",
-			InputSchema: inputSchema{
-				Type: "object",
-				Properties: map[string]interface{}{
-					"change": map[string]interface{}{
-						"type":        "string",
-						"enum":        []string{rivetctx.ProposeAdd, rivetctx.ProposeAmend, rivetctx.ProposeRetire},
-						"description": "add | amend | retire",
-					},
-					"doc": map[string]interface{}{
-						"type":        "string",
-						"description": "Intent doc to add the rule to (e.g. 'intent/billing'); a name that doesn't exist yet creates that doc on approval. For amend/retire it defaults to the doc defining rule_id.",
-					},
-					"rule_id": map[string]interface{}{
-						"type":        "string",
-						"description": "The rule to amend or retire (e.g. 'BIL-010'). Omit for add.",
-					},
-					"class": map[string]interface{}{
-						"type":        "string",
-						"enum":        []string{string(rivetctx.RuleInvariant), string(rivetctx.RulePolicy)},
-						"description": "invariant (must always hold; breaking it is a defect) or policy (a business decision that may change). Defaults to invariant for add, the current class for amend.",
-					},
-					"statement": map[string]interface{}{
-						"type":        "string",
-						"description": "The rule as it should read, one or two sentences (required for add and amend).",
-					},
-					"why": map[string]interface{}{
-						"type":        "string",
-						"description": "The business reason — for retire, why it no longer applies. Say who asked if a person did.",
-					},
-					"enforcement": map[string]interface{}{
-						"type":        "string",
-						"description": "Optional. 'manual — <who or what checks it>' for a rule enforced outside the code, or 'pending' for a known gap. Omit when code will enforce it.",
-					},
-					"scope": map[string]interface{}{
-						"type":        "string",
-						"enum":        []string{string(rivetctx.IntentScopeDomain), string(rivetctx.IntentScopeCrossCutting)},
-						"description": "Only when adding to a new doc: domain (default) or cross-cutting.",
-					},
-					"evidence": map[string]interface{}{
-						"type":        "string",
-						"description": "What prompted it: the code (file:line), a ticket, the user's words (optional).",
-					},
-					"author": map[string]interface{}{
-						"type":        "string",
-						"description": "Who is proposing (optional).",
-					},
-				},
-				Required: []string{"change", "why"},
-			},
-		},
-		Tool{
-			Name: "rivet.intent-approve",
-			Description: "[guarded] Ask the USER to ratify a drafted intent proposal. Rivet shows them the exact change in a confirmation prompt from their MCP client; " +
-				"only their answer can approve it — you cannot see or answer that prompt, and nothing you pass can approve on their behalf. " +
-				"Call it when the user wants to approve a proposal (after rivet.intent-propose, or one listed by 'rivet intent proposals'). " +
-				"If they decline or dismiss it, nothing changes; ask whether they want it redrafted or rejected.",
-			InputSchema: inputSchema{
-				Type: "object",
-				Properties: map[string]interface{}{
-					"proposal": map[string]interface{}{
-						"type":        "string",
-						"description": "The proposal name from rivet.intent-propose's reply (e.g. 'add-bil-012-46d767'), or its short suffix ('46d767').",
-					},
-				},
-				Required: []string{"proposal"},
-			},
-		},
-		Tool{
 			Name:        "rally.pin",
 			Description: "[safe] Pin a rally ticket so it stays injected into chat context across turns. Use when starting work on a ticket the user has named.",
 			InputSchema: inputSchema{
@@ -781,7 +763,6 @@ func (s *Server) handleToolsCall(req *Request) *Response {
 	case "rivet.context-list":
 		return s.handleContextList(req)
 	case "rivet.context-show":
-		s.contextShown = true
 		name, _ := params.Arguments["name"].(string)
 		section, _ := params.Arguments["section"].(string)
 		page, _ := intArg(params.Arguments, "page")
@@ -799,7 +780,6 @@ func (s *Server) handleToolsCall(req *Request) *Response {
 	case "rivet.runbook-draft":
 		return s.handleRunbookDraft(req, params.Arguments)
 	case "rivet.learn":
-		s.reconCallsSinceLearn = 0
 		return s.handleLearn(req, params.Arguments)
 	case "rivet.intent":
 		return s.handleIntent(req, params.Arguments)
@@ -816,13 +796,11 @@ func (s *Server) handleToolsCall(req *Request) *Response {
 		return s.handleUnpin(req, "rally", id)
 	}
 
-	// Track recon investigation calls for learn nudging.
-	if reconInvestigationTools[params.Name] {
-		s.reconCallsSinceLearn++
-	}
-
 	// Route registered capabilities through the executor.
 	cap := s.registry.Get(params.Name)
+	if cap == nil && req.modern {
+		return rpcError(req, codeInvalidParams, "Unknown tool: "+params.Name, nil)
+	}
 
 	args, approved := buildArgsFromParams(cap, params.Arguments)
 
@@ -866,17 +844,6 @@ func (s *Server) handleToolsCall(req *Request) *Response {
 	emptyWitness := strings.HasPrefix(params.Name, "witness.") && strings.TrimSpace(text) == ""
 	if emptyWitness {
 		text = "Witness returned no output; test coverage is unproven. Use witness.select to inspect the selection or run a verified project suite."
-	}
-
-	// Append nudges to recon investigation responses.
-	if reconInvestigationTools[params.Name] {
-		if !s.contextShown && s.reconCallsSinceLearn == 2 {
-			// 2 recon calls without reading context docs — gentle nudge.
-			text += contextFirstMessage
-		} else if s.reconCallsSinceLearn >= learnNudgeThreshold {
-			// 5+ recon calls without recording findings — nudge to learn.
-			text += learnNudgeMessage
-		}
 	}
 
 	content := []ContentItem{{Type: "text", Text: text}}
@@ -994,11 +961,11 @@ func (s *Server) handleResourcesRead(req *Request) *Response {
 		}
 	}
 
-	return &Response{
-		JSONRPC: "2.0",
-		ID:      req.ID,
-		Error:   &RPCError{Code: -32602, Message: fmt.Sprintf("Resource not found: %s", params.URI)},
+	code := codeResourceNotFound
+	if req.modern {
+		code = codeInvalidParams
 	}
+	return rpcError(req, code, "Resource not found: "+params.URI, map[string]string{"uri": params.URI})
 }
 
 // ---------------------------------------------------------------------------

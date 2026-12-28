@@ -1,6 +1,6 @@
 ---
 name: rivet-setup
-description: Initialize rivet, scaffold context docs, and fill them out using recon analysis
+description: Initialize rivet, scaffold context docs, and fill them out from the code
 ---
 
 Set up rivet for this project from scratch. This runs the full initialization pipeline.
@@ -24,7 +24,7 @@ Run:
 rivet context scaffold
 ```
 
-This analyzes the codebase using recon (hotspots, structure, frameworks) and generates starter context documents in .rivet/context/ with placeholder sections.
+This analyzes the codebase (structure, frameworks, high-churn files) and generates starter context documents in .rivet/context/ with placeholder sections.
 
 If all docs already exist (scaffold reports 0 written), skip to step 3.
 
@@ -34,11 +34,9 @@ For each context document that has <!-- placeholder --> comments:
 
 a. Read the document to see its domain name, tags, and related_paths.
 
-b. Use the rivet MCP tools to gather information:
-   - `recon.search` with the domain name to find relevant files
-   - `recon.symbols` on key files to understand the API surface
-   - `recon.related` on the main context module to find dependencies
-   - `recon.context` on high-risk files for metrics
+b. Gather information:
+   - `rivet.intent` with the path of its main files, for business rules already written down
+   - Search for the domain name to find the relevant files and who calls them
    - Read the actual source files to understand the logic
 
 c. Fill in the placeholder sections:
@@ -53,7 +51,11 @@ Writing guidelines:
 - Preserve existing frontmatter and high-risk files sections
 - Don't exhaustively list every function; focus on what matters for someone making changes
 
-### 4. Sync
+### 4. Draft the business rules
+
+Context docs describe the code; business rules say what it must keep doing. While reading, note the rules the code clearly depends on (limits, immutability, who may do what). Ask the user which are real requirements, draft each one they confirm with `rivet.intent-propose`, and call `rivet.intent-approve` so they can approve it. A rule inferred from code alone may be a bug, so never present it as decided.
+
+### 5. Sync
 
 Run:
 ```

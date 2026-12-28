@@ -28,7 +28,6 @@ func NewRootCmd(version string) *cobra.Command {
 		newPolicyCmd(),
 		newServeCmd(version),
 		newSyncCmd(),
-		newReconCmd(),
 		newSchemaCmd(),
 		newVaultyCmd(),
 		newWitnessCmd(),

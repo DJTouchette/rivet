@@ -17,8 +17,7 @@ const (
 
 // GenerateInstructions produces the rivet-managed section for a provider's
 // instruction file. Almost all of it is provider-neutral: MCP tool names, the
-// context-first workflow, and how to read recon's caveats read the same to any
-// agent. The one exception is the subagent paragraph, which is gated below.
+// rules-first workflow read the same to any agent. The one exception is the subagent paragraph, which is gated below.
 func GenerateInstructions(p provider.Provider, caps []capabilities.Capability, docs []*rivetctx.Document) string {
 	var b strings.Builder
 
@@ -35,31 +34,12 @@ func GenerateInstructions(p provider.Provider, caps []capabilities.Capability, d
 
 	// MCP usage rules.
 	b.WriteString("## Rivet Rules\n\n")
-	b.WriteString("Rivet is available as an MCP server. **Always check context docs before reaching for recon tools.**\n\n")
+	b.WriteString("Rivet is available as an MCP server. **The business rules in `.rivet/intent/` come first, then the context docs, then the code.**\n\n")
 	// Only providers rivet installs subagents for get told the subagents
 	// exist. An empty AgentsDir means there is nothing to point at.
 	if p.AgentsDir() != "" {
 		b.WriteString("If Claude Code project agents are available, use `rivet-explorer` for strictly read-only repo exploration and `rivet-investigator` when investigation may produce reusable findings worth saving with `rivet.learn`.\n\n")
 	}
-
-	// Tiered workflow.
-	b.WriteString("### Understand tasks (explain, audit, review, investigate)\n\n")
-	b.WriteString("Context docs are the first source of truth. Most questions are already answered there.\n\n")
-	b.WriteString("1. **`rivet.context-recommend`** with your task description — it returns the ranked docs and quotes the passages that best match, which often answer the question outright\n")
-	b.WriteString("2. **`rivet.context-show`** to read further — pass `section` for one heading; a doc too large for one response returns an outline and is paged with `page`\n")
-	b.WriteString("3. **Read the source code** if the context doc doesn't fully answer the question\n")
-	b.WriteString("4. **`recon.search`** to find the area, then **`recon.grep`** to find the exact line\n")
-	b.WriteString("5. **`rivet.learn`**: you MUST record any non-obvious finding. This is not optional.\n\n")
-
-	b.WriteString("### Change tasks (fix, add, refactor)\n\n")
-	b.WriteString("Changes require understanding blast radius. Use the full recon sweep.\n\n")
-	b.WriteString("1. **`rivet.context-recommend`** → **`rivet.context-show`** (by `section` for large docs) — read domain context first\n")
-	b.WriteString("2. **`recon.related`** on the file you plan to change — know what depends on it\n")
-	b.WriteString("3. **`recon.hotspots`** if refactoring — know which files are riskiest\n")
-	b.WriteString("4. **`recon.grep`** to trace callers and assess impact. `--type definition` narrows to definitions.\n")
-	b.WriteString("5. **`recon.context`** on high-fan-in files to check risk metrics before modifying them\n")
-	b.WriteString("6. **`witness.select`** on the files you changed — know which tests to run before committing\n")
-	b.WriteString("7. **`rivet.learn`**: you MUST record any non-obvious finding. This is not optional.\n\n")
 
 	// Business rules: the prescriptive tier.
 	b.WriteString("### Business rules (intent)\n\n")
@@ -67,9 +47,25 @@ func GenerateInstructions(p provider.Provider, caps []capabilities.Capability, d
 	b.WriteString("They are requirements, not descriptions: when the code and a rule disagree, the code is wrong unless a person says the rule changed.\n\n")
 	b.WriteString("- Before changing business logic, call **`rivet.intent`** with the `path` of each file you will touch.\n")
 	b.WriteString("- If your change would break a rule, stop and ask the user.\n")
-	b.WriteString("- You may write rules, under supervision: when the user asks for a rule, or you find one the code depends on that isn't written down, draft it with **`rivet.intent-propose`** (add, amend or retire, with the business reason). Never edit `.rivet/intent/` directly. When the user wants it applied, call **`rivet.intent-approve`** — they confirm in their client's own prompt, which you cannot see or answer; the rule takes effect only if they approve it there.\n")
+	b.WriteString("- You may write rules, under supervision: when the user asks for a rule, or you find one the code depends on that isn't written down, draft it with **`rivet.intent-propose`** (add, amend or retire, with the business reason). Never edit `.rivet/intent/` directly. When the user wants it applied, call **`rivet.intent-approve`** — they approve it in their client's own prompt, which you cannot see or answer; the rule takes effect only if they do.\n")
 	b.WriteString("- Code that enforces a rule carries a `rivet:intent <ID>` comment, and so does the test that proves it. Add both when you implement a rule; keep them when you move code.\n")
 	b.WriteString("- Before reporting done, call **`rivet.intent`** with `{\"changes\": true}` and run the tests it lists alongside witness's selection.\n\n")
+
+	// Tiered workflow.
+	b.WriteString("### Understand tasks (explain, audit, review, investigate)\n\n")
+	b.WriteString("Most questions are already answered in the rules and context docs.\n\n")
+	b.WriteString("1. **`rivet.context-recommend`** with your task description — it lists the business rules that apply, then the ranked docs with the passages that best match, which often answer the question outright\n")
+	b.WriteString("2. **`rivet.context-show`** to read further — pass `section` for one heading; a doc too large for one response returns an outline and is paged with `page`\n")
+	b.WriteString("3. **Read the source code** if the docs don't fully answer the question, using your own search tools to find it\n")
+	b.WriteString("4. **`rivet.learn`**: you MUST record any non-obvious finding. This is not optional.\n\n")
+
+	b.WriteString("### Change tasks (fix, add, refactor)\n\n")
+	b.WriteString("1. **`rivet.intent`** with the `path` of each file you plan to change — the rules your change must keep\n")
+	b.WriteString("2. **`rivet.context-recommend`** → **`rivet.context-show`** (by `section` for large docs) — read domain context\n")
+	b.WriteString("3. Find the callers of what you change with your own search tools, then make the change\n")
+	b.WriteString("4. **`rivet.intent`** with `{\"changes\": true}` — the rules your change touches and the tests that prove them\n")
+	b.WriteString("5. **`witness.select`** on the files you changed — the other tests to run before committing\n")
+	b.WriteString("6. **`rivet.learn`**: you MUST record any non-obvious finding. This is not optional.\n\n")
 
 	// Promote ad-hoc operations to project CLI.
 	b.WriteString("### Reusable operations\n\n")
@@ -77,31 +73,6 @@ func GenerateInstructions(p provider.Provider, caps []capabilities.Capability, d
 	b.WriteString("**add it as a project CLI command** instead of leaving it as improvisation. ")
 	b.WriteString("Named commands are safer, repeatable, and cheaper than re-deriving the same logic next session.\n\n")
 	b.WriteString("Ask yourself: \"Will someone need to do this again?\" If yes, wrap it in the project CLI.\n\n")
-
-	// Why recon.grep beats the built-in text search.
-	b.WriteString("### Searching\n\n")
-	b.WriteString("**Use `recon.grep`, not the built-in Grep tool.** Same regex, but every match ")
-	b.WriteString("comes back classified as a definition, a reference, a test, or a comment, ")
-	b.WriteString("grouped by file, and annotated with that file's fan-in and hotspot score. ")
-	b.WriteString("That is the difference between forty hits to read and the three that define the thing.\n\n")
-	b.WriteString("- `[\"handleOrder\", \"--type\", \"definition\"]` — where is this defined?\n")
-	b.WriteString("- `[\"handleOrder\", \"--type\", \"reference\"]` — who calls it?\n")
-	b.WriteString("- `[\"TODO\", \"--type\", \"comment\"]` — search prose without matching code\n\n")
-	b.WriteString("Reach for the built-in Grep only for things recon does not index: build output, ")
-	b.WriteString("vendored code, or a file you already have open.\n\n")
-
-	// Trust calibration.
-	b.WriteString("### Reading the caveats\n\n")
-	b.WriteString("recon reports what it could not work out, and those fields are the difference ")
-	b.WriteString("between a fact and a guess. Check them before acting on a negative result:\n\n")
-	b.WriteString("- **`import_stats.unresolved` > 0** — recon dropped import edges for this file, so ")
-	b.WriteString("`fan_in`/`fan_out` understate reality. A zero here means \"could not resolve\", not \"nothing depends on it\".\n")
-	b.WriteString("- **`file_parse.status`** — `unsupported` or `failed` means an empty symbol list is ")
-	b.WriteString("ignorance, not absence. `extractor: regex` means the symbols were pattern-matched, not parsed.\n")
-	b.WriteString("- **`manifest_issues`** — a manifest could not be read, so frameworks and dependencies are incomplete.\n")
-	b.WriteString("- **\"No mapping rules for this file type\"** from `recon.tests` means recon has no ")
-	b.WriteString("convention for that language — not that the file is untested.\n\n")
-	b.WriteString("When a caveat applies, say so rather than reporting the number as settled, and read the source to confirm.\n\n")
 
 	// Tool reference.
 	b.WriteString("### Tool reference\n\n")
@@ -111,16 +82,9 @@ func GenerateInstructions(p provider.Provider, caps []capabilities.Capability, d
 	b.WriteString("| `rivet.context-show` | `{\"name\": \"...\"}`, plus optional `\"section\"` or `\"page\"` | `{\"name\": \"billing\"}`, `{\"name\": \"billing\", \"section\": \"Gotchas\"}` |\n")
 	b.WriteString("| `rivet.intent` | `{\"path\": \"...\"}`, `{\"id\": \"...\"}` or `{\"changes\": true}` | `{\"path\": \"lib/app/billing/invoice.ex\"}`, `{\"id\": \"BIL-001\"}` |\n")
 	b.WriteString("| `rivet.intent-propose` | `{\"change\": \"amend\", \"rule_id\": \"...\", \"statement\": \"...\", \"why\": \"...\"}` | `{\"change\": \"amend\", \"rule_id\": \"BIL-010\", \"statement\": \"Dunning starts 7 days after due\", \"why\": \"finance asked\"}` |\n")
-	b.WriteString("| `rivet.intent-approve` | `{\"proposal\": \"...\"}` | `{\"proposal\": \"add-bil-012-46d767\"}` — the user confirms in a prompt |\n")
-	b.WriteString("| `rivet.learn` | `{\"doc\": \"...\", \"learning\": \"...\"}` | `{\"doc\": \"billing\", \"learning\": \"AddTax does a 3-table join on every insert\"}` |\n")
-	b.WriteString("| `recon.grep` | `[\"pattern\"]` or `[\"pattern\", \"--type\", \"definition\"]` | `[\"SMS.send\"]`, `[\"Accounts.\", \"--type\", \"definition\"]` |\n")
-	b.WriteString("| `recon.search` | `[\"keyword\"]` | `[\"billing\"]`, `[\"twilio\"]` |\n")
-	b.WriteString("| `recon.symbols` | `[\"query\"]` or `[\"file:path/to/file.ex\"]` | `[\"file:lib/app/accounts.ex\"]` |\n")
-	b.WriteString("| `recon.related` | `[\"path/to/file.ex\"]` | `[\"lib/app/notifications/sms.ex\"]` |\n")
-	b.WriteString("| `recon.context` | `[\"path/to/file.ex\"]` | `[\"lib/app/accounts.ex\"]` |\n")
-	b.WriteString("| `recon.hotspots` | (no args) | Shows riskiest files to change |\n")
-	b.WriteString("| `witness.select` | `[\"path/to/changed.ex\"]` or (no args = git diff) | `[\"lib/app/accounts.ex\"]` |\n\n")
-	b.WriteString("**Important**: `recon.related`, `recon.context`, and `recon.symbols file:` require a **file path**, not a directory. Use `recon.search` first to find the right files.\n\n")
+	b.WriteString("| `rivet.intent-approve` | `{\"proposal\": \"...\"}` | `{\"proposal\": \"add-bil-012-46d767\"}` — the user approves in a prompt |\n")
+	b.WriteString("| `rivet.learn` | `{\"title\": \"...\", \"observation\": \"...\"}`, plus optional `\"suggested_doc\"` | `{\"title\": \"AddTax is slow on insert\", \"observation\": \"AddTax does a 3-table join on every insert\", \"suggested_doc\": \"billing\"}` |\n")
+	b.WriteString("| `witness.select` | `{\"args\": [\"path/to/changed.ex\"]}`, or no args for the git diff | `{\"args\": [\"lib/app/accounts.ex\"]}` |\n\n")
 
 	b.WriteString(markerEnd)
 	return b.String()

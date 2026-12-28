@@ -19,13 +19,13 @@ Source: `internal/cli/` (26 files)
 ## Overview
 
 Every user-facing entrypoint. `cmd/rivet/main.go` only builds the tree from
-`NewRootCmd(version)` and exits 1 on error — all behaviour lives here. Sixteen
-subcommands in four groups:
+`NewRootCmd(version)` and exits 1 on error — all behaviour lives here. The
+subcommands come in four groups:
 
 - **Setup** — `init`, `update`, `doctor`, `sync`
 - **Knowledge** — `context`, `runbook`, `learnings` (see [[context]])
 - **Capabilities** — `project`, `inspect`, `policy`, `serve` (see [[capabilities]])
-- **Re-parented sibling trees** — `recon`, `witness`, `vaulty`, `schema`, plus
+- **Re-parented sibling trees** — `witness`, `vaulty`, `schema`, plus
   `run`, a raw argv passthrough to the configured project CLI binary
 
 ## Key modules
@@ -80,13 +80,11 @@ subcommands in four groups:
   and another that requires every builtin to have a runner. Register a new
   sibling tool there, not in a caller. See [[tool-embedding]].
 - **The CLI subtrees rewrite `--cache-dir`'s default rather than prepending an
-  argument.** `useRivetCacheDir` in `internal/cli/recon.go` walks the sibling's
+  argument.** `useRivetCacheDir` in `internal/cli/witness.go` walks the sibling's
   command tree and repoints the flag at `.rivet/recon`, so an explicit
-  `--cache-dir` passed by the user still wins (pflag parses afterwards). It has
-  to check both `PersistentFlags()` and `Flags()` at every level, because recon
-  binds the flag persistently on its root while witness binds it per subcommand.
-  Before this, `rivet recon` maintained a second `<root>/.recon/` index that the
-  MCP server never read.
+  `--cache-dir` passed by the user still wins (pflag parses afterwards).
+  Without it, `rivet witness` would maintain a second `<root>/.recon/` index that
+  the MCP server never reads.
 - **`register-cli` is the only command that writes `.rivet/config.yaml`, and
   writing config has two traps that both used to bite.** `Config.Write` now
   merges into the existing document via `yaml.Node`, updating only the keys the

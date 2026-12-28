@@ -47,13 +47,13 @@ in `.rivet/config.yaml`. Later sources `Override` earlier ones by name.
 
 - **Built-ins are gated on config.** `buildRegistry` calls
   `BuiltinsFor(builtinGroupsFor(cfg))`, which filters by name prefix. A bare
-  project registers 16 tools (12 `recon.*` + 4 `witness.*`); the 12 `schema.*`
+  project registers 4 tools (`witness.*`); the 12 `schema.*`
   and 6 `vaulty.*` only appear when in use. The reason is context economy —
   every tool definition costs window in *every* session, so dead Postgres tools
   in a project with no database are pure overhead. `Builtins()` still returns
   the unfiltered set and is the source of truth for tests.
-- `recon.*` and `witness.*` are structurally ungated — `BuiltinGroups` has no
-  field for them. They need no configuration and are the core of the product.
+- `witness.*` is structurally ungated — `BuiltinGroups` has no field for it.
+  It needs no configuration.
 - **`tools:` in config is tri-state.** `*bool` where nil = auto-detect (the
   default), true = force on, false = force off. The force-on case matters for
   bootstrapping a first vault, since `vaulty init` is interactive and must run
@@ -65,6 +65,6 @@ in `.rivet/config.yaml`. Later sources `Override` earlier ones by name.
 - `buildRegistry` is shared by `serve`, `inspect`, `policy` and `sync`, so
   gating affects all of them. That's intended: `rivet inspect capabilities`
   should report what Claude actually gets, not a superset.
-- Dispatch is keyed on `Command[0]`, so a capability named `recon.anything` with
-  `Command: ["recon", ...]` routes in-process automatically. See
+- Dispatch is keyed on `Command[0]`, so a capability named `witness.anything` with
+  `Command: ["witness", ...]` routes in-process automatically. See
   [[tool-embedding]].

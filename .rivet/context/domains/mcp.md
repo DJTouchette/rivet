@@ -1,7 +1,7 @@
 ---
-tags: [mcp, nudging, tools, resources, jsonrpc, claude]
+tags: [mcp, protocol, era, approval, nudging, tools, resources, jsonrpc, claude]
 owner: djtouchette
-last_reviewed: 2026-07-25
+last_reviewed: 2026-12-28
 related_paths:
   - "internal/mcp/**"
   - "internal/cli/serve.go"
@@ -10,7 +10,7 @@ related_paths:
 
 # Mcp
 
-Source: `internal/mcp/` (3 files)
+Source: `internal/mcp/`
 
 ## High-risk files
 
@@ -29,7 +29,10 @@ through to the capability registry and executor.
 
 ## Key modules
 
-- `server.go` — the whole server: routing, tool list, resource list/read, nudging
+- `server.go` — routing, tool list, resource list/read, most handlers
+- `client.go` — handshake era: version negotiation, mid-call elicitation
+- `modern.go` — 2026-07-28: per-request metadata, `server/discover`, approval across two calls
+- `intent.go` — the `rivet.intent*` tools, including the approval decision both eras share
 - `handleToolsCall` — the switch; built-ins first, then registry dispatch
 - `handleLearn` — writes learning entries and emits the promotion nudge
 - `allDocs` — merges the four document tiers for resource listing
@@ -51,26 +54,36 @@ through to the capability registry and executor.
 
 ## Gotchas
 
-- **Nudging lives here, not in hooks.** Session state (`reconCallsSinceLearn`,
-  `contextShown`) drives three nudges appended to tool response text: a
-  context-first nudge at exactly 2 recon investigation calls (suppressed once
-  `rivet.context-show` is called), a learn nudge at `learnNudgeThreshold` (5),
-  reset to 0 by `rivet.learn`, and a promotion nudge in `handleLearn` when
-  `CountActive` reaches `promoteLearningsThreshold` (10). All of it is unit
-  tested in `server_test.go`.
+- **One process serves two protocol eras.** A request with any
+  `io.modelcontextprotocol/*` version, capability or client key in `params._meta`
+  (or `server/discover`) goes to `handleModern`; everything else is
+  handshake-era. Client state lives on `Request.client`, never read `s.client`
+  in a handler: a modern request must not inherit what `initialize` said.
+- **2026-07-28 forbids the server sending requests**, so `conn.request` is
+  handshake-only. `rivet.intent-approve` returns `input_required` and finishes
+  on the client's retry. The answer arrives in `params.inputResponses`, beside
+  `arguments`, which is what keeps it out of the model's reach. It counts only
+  with a `requestState` this process issued, once, for that proposal, within
+  an hour; both eras refuse if the draft changed while the prompt was open.
+- Results need `resultType`, and list/read/discover results need `ttlMs` and
+  `cacheScope`; `modernResult` adds them. A new cacheable method needs a
+  `cacheTTL` entry. Missing resources are -32602 there, -32002 before.
+- The one nudge left is the promotion nudge in `handleLearn`, when
+  `CountActive` reaches `promoteLearningsThreshold` (10).
+- **Rivet exposes no code search.** The `recon.*` tools and `rivet recon` were
+  removed so the tool list is about rules and context; agents search on their
+  own. Recon is still embedded for witness and code docs, see [[tool-embedding]].
 - Rivet used to *also* ship bash hooks that inferred the same state by grepping
   Claude Code's transcript. They were redundant and broken, and are now deleted;
   `removeLegacyHooks` in `internal/cli/hooks.go` cleans them out of existing
   projects. **Do not reintroduce transcript-grepping.** The server observes
   every tool call directly, and logic in a Go string literal cannot be tested.
 - **MCP tool names are sanitized by the client.** Rivet registers
-  `recon.grep` and `rivet.learn`; Claude Code exposes them as
-  `mcp__rivet__recon_grep` and `mcp__rivet__rivet_learn` — dots become
-  underscores. Anything that matches on tool names externally (hook matchers,
+  `witness.select` and `rivet.context-show`; Claude Code exposes them as
+  `mcp__rivet__witness_select` and `mcp__rivet__rivet_context-show` — dots become
+  underscores, dashes stay. Anything that matches on tool names externally (hook matchers,
   settings, docs) must use the sanitized form. Matching the dotted form silently
   never fires; this exact bug is what killed the old hooks.
-- Only tools in `reconInvestigationTools` count toward nudging — `recon.overview`
-  and `recon.refresh` are deliberately excluded because they aren't investigation.
 - `promoteMessage` is a format string taking (count, threshold, learningsDir).
   It once referenced a `rivet.context-learnings-list` tool that does not exist;
   when editing nudge copy, only name tools that appear in `handleToolsList`.

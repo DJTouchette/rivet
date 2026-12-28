@@ -100,7 +100,7 @@ func skillSubstitutions(p provider.Provider) map[string]string {
 
 const rivetSetupSkill = `---
 name: rivet-setup
-description: Initialize rivet, scaffold context docs, and fill them out using recon analysis
+description: Initialize rivet, scaffold context docs, and fill them out from the code
 ---
 
 Set up rivet for this project from scratch. This runs the full initialization pipeline.
@@ -124,7 +124,7 @@ Run:
 rivet context scaffold
 ` + "```" + `
 
-This analyzes the codebase using recon (hotspots, structure, frameworks) and generates starter context documents in .rivet/context/ with placeholder sections.
+This analyzes the codebase (structure, frameworks, high-churn files) and generates starter context documents in .rivet/context/ with placeholder sections.
 
 If all docs already exist (scaffold reports 0 written), skip to step 3.
 
@@ -134,11 +134,9 @@ For each context document that has <!-- placeholder --> comments:
 
 a. Read the document to see its domain name, tags, and related_paths.
 
-b. Use the rivet MCP tools to gather information:
-   - ` + "`recon.search`" + ` with the domain name to find relevant files
-   - ` + "`recon.symbols`" + ` on key files to understand the API surface
-   - ` + "`recon.related`" + ` on the main context module to find dependencies
-   - ` + "`recon.context`" + ` on high-risk files for metrics
+b. Gather information:
+   - ` + "`rivet.intent`" + ` with the path of its main files, for business rules already written down
+   - Search for the domain name to find the relevant files and who calls them
    - Read the actual source files to understand the logic
 
 c. Fill in the placeholder sections:
@@ -153,7 +151,11 @@ Writing guidelines:
 - Preserve existing frontmatter and high-risk files sections
 - Don't exhaustively list every function; focus on what matters for someone making changes
 
-### 4. Sync
+### 4. Draft the business rules
+
+Context docs describe the code; business rules say what it must keep doing. While reading, note the rules the code clearly depends on (limits, immutability, who may do what). Ask the user which are real requirements, draft each one they confirm with ` + "`rivet.intent-propose`" + `, and call ` + "`rivet.intent-approve`" + ` so they can approve it. A rule inferred from code alone may be a bug, so never present it as decided.
+
+### 5. Sync
 
 Run:
 ` + "```" + `
@@ -165,7 +167,7 @@ This updates {{INSTRUCTION_FILE}} with the rivet capabilities and context docume
 
 const fillContextSkill = `---
 name: rivet-fill-context
-description: Fill out scaffolded rivet context docs using recon analysis of the codebase
+description: Fill out scaffolded rivet context docs by reading the codebase
 ---
 
 Fill out the rivet context documents in .rivet/context/ that have placeholder sections.
@@ -176,11 +178,9 @@ Fill out the rivet context documents in .rivet/context/ that have placeholder se
 
 2. For each document that still has <!-- placeholder --> comments:
    a. Read the document to see its domain name, tags, and related_paths.
-   b. Use the rivet MCP tools to gather information:
-      - ` + "`recon.search`" + ` with the domain name to find relevant files
-      - ` + "`recon.symbols`" + ` on key files to understand the API surface
-      - ` + "`recon.related`" + ` on the main context module to find dependencies
-      - ` + "`recon.context`" + ` on high-risk files for metrics
+   b. Gather information:
+      - ` + "`rivet.intent`" + ` with the path of its main files, for business rules already written down
+      - Search for the domain name to find the relevant files and who calls them
       - Read the actual source files to understand the logic
    c. Fill in the placeholder sections:
       - **Overview**: 2-4 sentences on what this domain does and its responsibilities
@@ -199,7 +199,9 @@ Fill out the rivet context documents in .rivet/context/ that have placeholder se
 
 5. Preserve the existing frontmatter (tags, related_paths) and any high-risk files sections. Only fill in the placeholder sections.
 
-6. After filling in all docs, run ` + "`rivet sync`" + ` to update {{INSTRUCTION_FILE}}.
+6. If the code depends on a business rule that no intent doc states, tell the user and offer to draft it with ` + "`rivet.intent-propose`" + `. Don't write it into a context doc as if it were decided.
+
+7. After filling in all docs, run ` + "`rivet sync`" + ` to update {{INSTRUCTION_FILE}}.
 {{ARGUMENTS}}`
 
 const compactContextSkill = `---
@@ -227,7 +229,7 @@ curated layer (.rivet/context/) — for the capture layer (learning log), use
    - Remove obvious information that anyone could see from reading the code — only keep non-obvious insights
 
    **Staleness:**
-   - Use ` + "`recon.grep`" + ` to verify key modules/functions mentioned still exist
+   - Search the code to verify key modules/functions mentioned still exist
    - If a module was renamed or removed, update or remove the reference
    - If a gotcha was fixed, remove it
 

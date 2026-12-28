@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -132,7 +133,7 @@ func relTo(root, p string) string {
 // next free ID — validated against the loaded rules, and records the current
 // rule's fingerprint so a stale proposal can't be approved over a newer
 // decision. It never modifies a loaded intent doc; a person applies the draft
-// with `rivet intent approve`.
+// by answering rivet.intent-approve's prompt.
 // rivet:intent CTX-002, CTX-003
 func (s *Server) handleIntentPropose(req *Request, args map[string]interface{}) *Response {
 	p := rivetctx.NewIntentProposal{
@@ -322,72 +323,133 @@ func flagValue(args []string, flag string) string {
 	return ""
 }
 
+// approval is one proposal put to the person: the exact edit they are shown,
+// which is also the exact edit applied if they say yes.
+type approval struct {
+	ref     string // the proposal as the call named it
+	prop    *rivetctx.IntentProposal
+	file    string // the proposal file's content when it was planned
+	plan    *rivetctx.ProposalPlan
+	expires time.Time // when an unanswered prompt lapses (2026-07-28 clients)
+}
+
+func (a *approval) message(root string) string {
+	return "An agent asks you to ratify a business rule. Once approved, CI holds the code to it.\n\n" +
+		rivetctx.FormatProposalPlan(a.plan, root)
+}
+
 // handleIntentApprove implements rivet.intent-approve: the person's half of
 // supervised rule writing, inside the agent's own session. The agent may call
 // it; it cannot pass it. The decision is asked of the person through MCP
 // elicitation — a prompt the client shows the user directly, whose answer
 // never passes through the model — and a client that can't ask is refused
 // rather than approving without asking.
+//
+// rivet:intent CTX-004
 func (s *Server) handleIntentApprove(req *Request, args map[string]interface{}) *Response {
 	ref := strings.TrimSpace(stringArg(args, "proposal"))
 	if ref == "" {
 		return s.textResult(req, "Error: 'proposal' is required — the name from rivet.intent-propose's reply.", true)
 	}
-	path, err := rivetctx.ResolveIntentProposal(s.intentDir, ref)
-	if err != nil {
-		return s.textResult(req, "Error: "+err.Error(), true)
-	}
-	prop, err := rivetctx.LoadIntentProposal(path)
-	if err != nil {
-		return s.textResult(req, "Error: "+err.Error(), true)
+	if req.modern {
+		a, res, fail := s.takeAnswer(req, ref)
+		if fail != nil {
+			return fail
+		}
+		if res != nil {
+			return s.decideApproval(req, a, res)
+		}
 	}
 
-	// Plan against the docs as they are now, not as they were at startup:
-	// an earlier approval this session may have changed them.
-	intents, err := rivetctx.LoadIntent(s.intentRoot)
-	if err != nil {
-		return s.textResult(req, "Error: loading intent docs: "+err.Error(), true)
-	}
-	rivetctx.LinkIntentDomains(intents, s.contexts)
-	plan, err := rivetctx.PlanProposal(s.intentRoot, intents, prop, time.Now())
+	a, err := s.planApproval(ref)
 	if err != nil {
 		return s.textResult(req, "Not approved: "+err.Error(), true)
 	}
 
-	ask := s.elicitor()
-	if ask == nil {
-		return s.textResult(req, "Not approved: this MCP client did not offer to ask the user directly (no elicitation support), "+
-			"and rivet will not approve a rule without the user's own confirmation. Tell the user the proposal is waiting; "+
-			"they can update their client (Claude Code and Codex both support elicitation), or apply it by editing the intent doc themselves.", true)
+	const cannotAsk = "Not approved: this MCP client did not offer to ask the user directly (no elicitation support), " +
+		"and rivet will not approve a rule without the user's own confirmation. Tell the user the proposal is waiting; " +
+		"they can update their client (Claude Code and Codex both support elicitation), or apply it by editing the intent doc themselves."
+	if req.modern {
+		if !req.client.elicitation {
+			return rpcError(req, codeMissingCapability, cannotAsk, map[string]interface{}{
+				"requiredCapabilities": map[string]interface{}{"elicitation": map[string]interface{}{"form": map[string]interface{}{}}},
+			})
+		}
+		return s.askInResult(req, a)
 	}
 
-	// rivet:intent CTX-004
-	message := "An agent asks you to ratify a business rule. Once approved, CI holds the code to it.\n\n" +
-		rivetctx.FormatProposalPlan(plan, s.intentRoot) +
-		fmt.Sprintf("\nType %s to approve it. Decline to leave the rules unchanged.", plan.RuleID)
-	res, err := ask(message, approvalSchema(plan.RuleID))
+	ask := s.elicitor()
+	if ask == nil {
+		return s.textResult(req, cannotAsk, true)
+	}
+	res, err := ask(a.message(s.intentRoot), approvalSchema(a.plan.RuleID))
 	if err != nil {
 		return s.textResult(req, "Not approved: could not ask the user ("+err.Error()+"). Nothing changed.", true)
 	}
+	return s.decideApproval(req, a, res)
+}
 
+// planApproval works out the edit a pending proposal makes, against the docs as
+// they are now rather than at startup: an earlier approval this session may
+// have changed them.
+func (s *Server) planApproval(ref string) (*approval, error) {
+	path, err := rivetctx.ResolveIntentProposal(s.intentDir, ref)
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	prop, err := rivetctx.LoadIntentProposal(path)
+	if err != nil {
+		return nil, err
+	}
+	intents, err := rivetctx.LoadIntent(s.intentRoot)
+	if err != nil {
+		return nil, fmt.Errorf("loading intent docs: %w", err)
+	}
+	rivetctx.LinkIntentDomains(intents, s.contexts)
+	plan, err := rivetctx.PlanProposal(s.intentRoot, intents, prop, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	return &approval{ref: ref, prop: prop, file: string(file), plan: plan}, nil
+}
+
+// decideApproval acts on the person's answer to a.
+func (s *Server) decideApproval(req *Request, a *approval, res *ElicitResult) *Response {
+	id := a.plan.RuleID
+	declined := fmt.Sprintf("The user declined to approve %s. Nothing changed; the proposal is still pending. "+
+		"Ask whether they want it redrafted, or rejected with 'rivet intent reject %s --reason ...'.", id, a.prop.Name)
 	switch res.Action {
 	case ElicitAccept:
 	case ElicitDecline:
-		return s.textResult(req, fmt.Sprintf("The user declined to approve %s. Nothing changed; the proposal is still pending. "+
-			"Ask whether they want it redrafted, or rejected with 'rivet intent reject %s --reason ...'.", plan.RuleID, prop.Name), false)
+		return s.textResult(req, declined, false)
 	default:
-		return s.textResult(req, fmt.Sprintf("The user dismissed the approval prompt for %s. Nothing changed; the proposal is still pending.", plan.RuleID), false)
+		return s.textResult(req, fmt.Sprintf("The user dismissed the approval prompt for %s. Nothing changed; the proposal is still pending.", id), false)
 	}
-	typed, _ := res.Content["confirm"].(string)
-	if strings.TrimSpace(typed) != plan.RuleID {
-		return s.textResult(req, fmt.Sprintf("Not approved: the confirmation typed did not match %s. Nothing changed; the proposal is still pending.", plan.RuleID), false)
+	// Submitting the form is not enough: the answer in it has to be yes. A
+	// client that accepts on the person's behalf sends no content.
+	answer, answered := res.Content[approveField].(bool)
+	if !answered {
+		return s.textResult(req, fmt.Sprintf("Not approved: the client returned no answer to the approval question for %s. Nothing changed; the proposal is still pending.", id), true)
+	}
+	if !answer {
+		return s.textResult(req, declined, false)
+	}
+
+	// The person approved what they were shown, so a draft edited, rejected or
+	// approved elsewhere while the prompt was open is not what they approved.
+	if now, err := os.ReadFile(a.prop.Path); err != nil || string(now) != a.file {
+		return s.textResult(req, fmt.Sprintf("Not approved: proposal %s changed or was decided elsewhere while the user was reviewing it. Nothing changed; if it is still pending, call rivet.intent-approve again to show them the current version.", a.prop.Name), true)
 	}
 
 	approver := rivetctx.ApproverIdentity(s.intentRoot)
-	if s.client.name != "" {
-		approver += " (confirmed in " + s.client.name + ")"
+	if req.client.name != "" {
+		approver += " (confirmed in " + req.client.name + ")"
 	}
-	if err := rivetctx.ApplyProposalPlan(plan, approver, time.Now()); err != nil {
+	if err := rivetctx.ApplyProposalPlan(a.plan, approver, time.Now()); err != nil {
 		return s.textResult(req, "Not approved: "+err.Error(), true)
 	}
 	if reloaded, err := rivetctx.LoadIntent(s.intentRoot); err == nil {
@@ -395,34 +457,37 @@ func (s *Server) handleIntentApprove(req *Request, args map[string]interface{}) 
 		s.intents = reloaded
 	}
 
-	next := fmt.Sprintf("Mark the code and tests that enforce %s with rivet:intent comments — 'rivet intent check' fails on an invariant nothing marks.", plan.RuleID)
-	if prop.Change == rivetctx.ProposeRetire {
-		next = fmt.Sprintf("Remove the rivet:intent markers naming %s — 'rivet intent check' fails while code still points at a retired rule.", plan.RuleID)
+	next := fmt.Sprintf("Mark the code and tests that enforce %s with rivet:intent comments — 'rivet intent check' fails on an invariant nothing marks.", id)
+	if a.prop.Change == rivetctx.ProposeRetire {
+		next = fmt.Sprintf("Remove the rivet:intent markers naming %s — 'rivet intent check' fails while code still points at a retired rule.", id)
 	}
 	return s.textResult(req, fmt.Sprintf("The user approved it: %s %s in %s is now a ratified rule (recorded as approved by %s).\n\n%s",
-		prop.Change, plan.RuleID, plan.DocName, approver, next), false)
+		a.prop.Change, id, a.plan.DocName, approver, next), false)
 }
 
-// approvalSchema is the form the person fills in. Two client constraints
-// shape it, both verified against Codex 0.160:
+// approveField is the one question on the approval form.
+const approveField = "approve"
+
+// approvalSchema is the form the person answers: a single yes/no. Two client
+// constraints shape it, both verified against Codex 0.160:
 //
 //   - It must have a property. Codex auto-accepts an elicitation whose schema
 //     has no properties when it runs with approvals off and full disk access,
 //     so an empty "just confirm" schema would approve with nobody there.
-//   - Each property may use only type, title, description, minLength,
-//     maxLength, format and default. Codex parses fields strictly and, on any
-//     other key (pattern, say), silently falls back to a bare accept/decline
-//     with no input — and the typed-ID check would then reject every approval.
+//   - The property may use only type, title, description and default. Codex
+//     parses fields strictly and, on any other key, silently falls back to a
+//     bare accept/decline with no input — which never approves. No default
+//     either: a pre-ticked yes would approve by reflex.
 func approvalSchema(ruleID string) map[string]interface{} {
 	return map[string]interface{}{
 		"type": "object",
 		"properties": map[string]interface{}{
-			"confirm": map[string]interface{}{
-				"type":        "string",
-				"title":       "Type " + ruleID + " to approve",
-				"description": "Typing the rule ID, rather than ticking a box, makes approving the wrong change by habit unlikely.",
+			approveField: map[string]interface{}{
+				"type":        "boolean",
+				"title":       "Approve " + ruleID,
+				"description": "Approve this change to the business rules?",
 			},
 		},
-		"required": []string{"confirm"},
+		"required": []string{approveField},
 	}
 }

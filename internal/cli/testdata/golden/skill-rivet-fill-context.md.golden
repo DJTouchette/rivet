@@ -1,6 +1,6 @@
 ---
 name: rivet-fill-context
-description: Fill out scaffolded rivet context docs using recon analysis of the codebase
+description: Fill out scaffolded rivet context docs by reading the codebase
 ---
 
 Fill out the rivet context documents in .rivet/context/ that have placeholder sections.
@@ -11,11 +11,9 @@ Fill out the rivet context documents in .rivet/context/ that have placeholder se
 
 2. For each document that still has <!-- placeholder --> comments:
    a. Read the document to see its domain name, tags, and related_paths.
-   b. Use the rivet MCP tools to gather information:
-      - `recon.search` with the domain name to find relevant files
-      - `recon.symbols` on key files to understand the API surface
-      - `recon.related` on the main context module to find dependencies
-      - `recon.context` on high-risk files for metrics
+   b. Gather information:
+      - `rivet.intent` with the path of its main files, for business rules already written down
+      - Search for the domain name to find the relevant files and who calls them
       - Read the actual source files to understand the logic
    c. Fill in the placeholder sections:
       - **Overview**: 2-4 sentences on what this domain does and its responsibilities
@@ -34,6 +32,8 @@ Fill out the rivet context documents in .rivet/context/ that have placeholder se
 
 5. Preserve the existing frontmatter (tags, related_paths) and any high-risk files sections. Only fill in the placeholder sections.
 
-6. After filling in all docs, run `rivet sync` to update CLAUDE.md.
+6. If the code depends on a business rule that no intent doc states, tell the user and offer to draft it with `rivet.intent-propose`. Don't write it into a context doc as if it were decided.
+
+7. After filling in all docs, run `rivet sync` to update CLAUDE.md.
 
 $ARGUMENTS

@@ -1064,10 +1064,10 @@ func callLine(id int, tool string, args map[string]interface{}) string {
 }
 
 // answerLine is the person's reply to the server's n-th request this session.
-func answerLine(n int, action, confirm string) string {
+func answerLine(n int, action string, approve bool) string {
 	result := map[string]interface{}{"action": action}
-	if confirm != "" {
-		result["content"] = map[string]interface{}{"confirm": confirm}
+	if action == "accept" {
+		result["content"] = map[string]interface{}{"approve": approve}
 	}
 	b, _ := json.Marshal(map[string]interface{}{"jsonrpc": "2.0", "id": fmt.Sprintf("rivet-%d", n), "result": result})
 	return string(b)
@@ -1154,7 +1154,7 @@ func TestIntentHarness_AgentCannotApproveItsOwnRule(t *testing.T) {
 	// The person declines in the prompt.
 	declined := s.session(elicitingClient,
 		callLine(1, "rivet.intent-approve", map[string]interface{}{"proposal": name}),
-		answerLine(1, "decline", ""))
+		answerLine(1, "decline", false))
 	requireContains(t, "declined approve", replyText(t, declined, 1), "The user declined to approve BIL-012. Nothing changed")
 
 	if s.read(".rivet/intent/domains/billing.md") != before {
@@ -1201,20 +1201,20 @@ func TestIntentHarness_SupervisedRuleWriting(t *testing.T) {
 		"Changes .rivet/intent/domains/billing.md", "+ - **BIL-012** A credit note never exceeds the invoice it corrects.",
 		"rivet.intent-approve")
 
-	// 3. In the prompt, a wrong confirmation approves nothing.
-	wrong := s.session(elicitingClient,
+	// 3. Submitting the prompt with "no" approves nothing.
+	no := s.session(elicitingClient,
 		callLine(1, "rivet.intent-approve", map[string]interface{}{"proposal": addName}),
-		answerLine(1, "accept", "BIL-999"))
-	requireContains(t, "wrong confirmation", replyText(t, wrong, 1), "did not match BIL-012")
+		answerLine(1, "accept", false))
+	requireContains(t, "answered no", replyText(t, no, 1), "The user declined to approve BIL-012")
 	requireNotContains(t, "billing.md", s.read(".rivet/intent/domains/billing.md"), "BIL-012")
 
-	// 4. The person types the rule ID: approved. A second approval in the
+	// 4. The person answers yes: approved. A second approval in the
 	// same session (the new shipping doc) sees the first one's result.
 	ok := s.session(elicitingClient,
 		callLine(1, "rivet.intent-approve", map[string]interface{}{"proposal": addName}),
-		answerLine(1, "accept", "BIL-012"),
+		answerLine(1, "accept", true),
 		callLine(2, "rivet.intent-approve", map[string]interface{}{"proposal": shipName}),
-		answerLine(2, "accept", "SHI-001"),
+		answerLine(2, "accept", true),
 		callLine(3, "rivet.intent", map[string]interface{}{"id": "BIL-012"}),
 	)
 	shown := prompts(ok)
@@ -1222,7 +1222,8 @@ func TestIntentHarness_SupervisedRuleWriting(t *testing.T) {
 		t.Fatalf("want 2 prompts, got %d", len(shown))
 	}
 	requireContains(t, "approval prompt", shown[0], "An agent asks you to ratify a business rule",
-		"+ - **BIL-012** A credit note never exceeds the invoice it corrects.", "Type BIL-012 to approve")
+		"+ - **BIL-012** A credit note never exceeds the invoice it corrects.")
+	requireNotContains(t, "approval prompt", shown[0], "Type BIL-012")
 	requireContains(t, "approve reply", replyText(t, ok, 1), "The user approved it: add BIL-012 in intent/billing",
 		"Pat Person <pat@example.com> (confirmed in harness-client)", "Mark the code and tests")
 	requireContains(t, "rule served after approval", replyText(t, ok, 3), "BIL-012 [invariant]", "coverage: unenforced")
@@ -1278,7 +1279,7 @@ func TestIntentHarness_SupervisedRuleWriting(t *testing.T) {
 // TestAgentTemplatesNameRealMCPTools guards the generated agents' tools: allowlists. Claude Code
 // exposes an MCP tool as mcp__<server>__<name> with "." turned into "_" but "-" kept, so
 // rivet.context-recommend is mcp__rivet__rivet_context-recommend. An allowlist entry that names
-// no real tool is dropped without a word, which once left both recon agents unable to call the
+// no real tool is dropped without a word, which once left both agents unable to call the
 // context tools their own prompts tell them to call first.
 func TestAgentTemplatesNameRealMCPTools(t *testing.T) {
 	s := newShop(t)
@@ -1302,9 +1303,7 @@ func TestAgentTemplatesNameRealMCPTools(t *testing.T) {
 		}
 		for _, tool := range strings.Split(tools, ",") {
 			tool = strings.TrimSpace(tool)
-			// The recon tools come from the project's capability config, which this shop
-			// does not load; the built-in rivet.* tools are always served.
-			if strings.HasPrefix(tool, "mcp__rivet__rivet_") && !exposed[tool] {
+			if strings.HasPrefix(tool, "mcp__rivet__") && !exposed[tool] {
 				t.Errorf("%s allowlists %q, which the rivet MCP server does not expose", label, tool)
 			}
 		}

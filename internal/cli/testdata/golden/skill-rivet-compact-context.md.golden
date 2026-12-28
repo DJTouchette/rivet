@@ -23,7 +23,7 @@ curated layer (.rivet/context/) — for the capture layer (learning log), use
    - Remove obvious information that anyone could see from reading the code — only keep non-obvious insights
 
    **Staleness:**
-   - Use `recon.grep` to verify key modules/functions mentioned still exist
+   - Search the code to verify key modules/functions mentioned still exist
    - If a module was renamed or removed, update or remove the reference
    - If a gotcha was fixed, remove it
 

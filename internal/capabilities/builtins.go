@@ -3,8 +3,8 @@ package capabilities
 import "strings"
 
 // BuiltinGroups selects which optional builtin groups a project gets.
-// recon.* and witness.* have no switch here on purpose: they need no
-// configuration and work in any git repo, so they are never gated.
+// witness.* has no switch here on purpose: it needs no configuration and works
+// in any git repo, so it is never gated.
 type BuiltinGroups struct {
 	Schema bool
 	Vaulty bool
@@ -30,131 +30,13 @@ func BuiltinsFor(g BuiltinGroups) []Capability {
 }
 
 // Builtins returns capabilities that are always available in rivet,
-// regardless of project config. Vaulty and recon capabilities run
-// in-process via their embedded dependencies.
+// regardless of project config. They run in-process via their embedded
+// dependencies.
+//
+// There is no code search here: agents have their own, and rivet's job is what
+// they cannot find by searching — the rules, the context, the tests to run.
 func Builtins() []Capability {
 	return []Capability{
-		// --- Recon: repo intelligence ---
-		{
-			Name:        "recon.overview",
-			Kind:        KindTool,
-			Description: "Structured repo summary — languages, frameworks, structure, entrypoints. No args needed.",
-			Command:     []string{"recon", "overview"},
-			Output:      "json",
-			Safety:      SafetyLevelSafe,
-			Builtin:     true,
-			ArgsHint:    "No arguments required",
-		},
-		{
-			Name:        "recon.related",
-			Kind:        KindTool,
-			Description: "Find files related to a FILE PATH — imports, co-change, naming, test pairs. Args: [\"path/to/file.ex\"]",
-			Command:     []string{"recon", "related"},
-			Output:      "json",
-			Safety:      SafetyLevelSafe,
-			Builtin:     true,
-			ArgsHint:    "A single file path (NOT a directory). Example: [\"lib/my_app/accounts.ex\"]",
-		},
-		{
-			Name:        "recon.tests",
-			Kind:        KindTool,
-			Description: "Find test files relevant to a source file or directory. Args: [\"path/to/file.ex\"]",
-			Command:     []string{"recon", "tests"},
-			Output:      "json",
-			Safety:      SafetyLevelSafe,
-			Builtin:     true,
-			ArgsHint:    "A file or directory path. Example: [\"lib/my_app/accounts.ex\"]",
-		},
-		{
-			Name:        "recon.symbols",
-			Kind:        KindTool,
-			Description: "Search symbols or list symbols in a file. Args: [\"query\"] to search, [\"file:path/to/file.ex\"] to list a file's symbols",
-			Command:     []string{"recon", "symbols"},
-			Output:      "json",
-			Safety:      SafetyLevelSafe,
-			Builtin:     true,
-			ArgsHint:    "A search query OR \"file:path\" to list symbols in a specific file. Examples: [\"send_sms\"], [\"file:lib/my_app/accounts.ex\"]",
-		},
-		{
-			Name:        "recon.callers",
-			Kind:        KindTool,
-			Description: "Find where a symbol is defined and every call site that references it. Args: [\"SymbolName\"]",
-			Command:     []string{"recon", "callers"},
-			Output:      "json",
-			Safety:      SafetyLevelSafe,
-			Builtin:     true,
-			ArgsHint:    "A symbol (function/method/type) name to find callers of. Example: [\"NewServer\"]",
-		},
-		{
-			Name:        "recon.changes",
-			Kind:        KindTool,
-			Description: "Recent git change summary — commits, affected files, areas. Args: [\"--since\", \"30d\"] for custom range (default: 7d)",
-			Command:     []string{"recon", "changes"},
-			Output:      "json",
-			Safety:      SafetyLevelSafe,
-			Builtin:     true,
-			ArgsHint:    "Optional: [\"--since\", \"30d\"] to set time range. Default is 7 days.",
-		},
-		{
-			Name:        "recon.search",
-			Kind:        KindTool,
-			Description: "START HERE when you do not yet know which files matter. Ranked search across symbol names, file paths, and content at once, so one call narrows a whole repo to the right area — then use recon.grep to find the exact line. Much faster than guessing at paths or listing directories. Args: [\"keyword\"]",
-			Command:     []string{"recon", "search"},
-			Output:      "json",
-			Safety:      SafetyLevelSafe,
-			Builtin:     true,
-			ArgsHint:    "A search keyword or phrase. Example: [\"billing\"], [\"twilio\"], [\"sms provider\"]",
-		},
-		{
-			Name:        "recon.context",
-			Kind:        KindTool,
-			Description: "File metrics — preview, fan-in/fan-out, churn, hotspot score. Args: [\"path/to/file.ex\"] (must be a FILE, not directory)",
-			Command:     []string{"recon", "context"},
-			Output:      "json",
-			Safety:      SafetyLevelSafe,
-			Builtin:     true,
-			ArgsHint:    "A single file path (NOT a directory). Example: [\"lib/my_app/accounts.ex\"]",
-		},
-		{
-			Name:        "recon.hotspots",
-			Kind:        KindTool,
-			Description: "Top files ranked by hotspot score (fan-in * churn) — riskiest to change. No args needed.",
-			Command:     []string{"recon", "hotspots"},
-			Output:      "json",
-			Safety:      SafetyLevelSafe,
-			Builtin:     true,
-			ArgsHint:    "No arguments required",
-		},
-		{
-			Name:        "recon.grep",
-			Kind:        KindTool,
-			Description: "PREFER THIS OVER THE BUILT-IN GREP TOOL for any search inside project source. Same regex engine, but every match is classified as a definition, reference, test, or comment, grouped by file, and annotated with fan-in and hotspot score — so you can jump straight to where something is defined instead of reading every hit. Use --type definition to find where a symbol lives, --type reference to find callers, --type comment to search prose. Args: [\"pattern\"] or [\"pattern\", \"--type\", \"definition\"]",
-			Command:     []string{"recon", "grep"},
-			Output:      "json",
-			Safety:      SafetyLevelSafe,
-			Builtin:     true,
-			ArgsHint:    "A search pattern, optionally with --type=definition|reference|test|comment to filter. Examples: [\"SMS.send\"], [\"Accounts.\", \"--type\", \"definition\"], [\"register_user\", \"--type\", \"reference\"]",
-		},
-		{
-			Name:        "recon.docs",
-			Kind:        KindTool,
-			Description: "Context docs that live in the code: rivet:context comments and .context/ sidecar markdown, attached to files and symbols. Args: [] for all, [\"file:path\"] for one file's docs, [\"symbol:Name\"] for one symbol's docs",
-			Command:     []string{"recon", "docs"},
-			Output:      "json",
-			Safety:      SafetyLevelSafe,
-			Builtin:     true,
-			ArgsHint:    "Optional query: \"file:path/to/file.go\", \"symbol:ProcessPayment\", or a bare keyword matched against files and symbols. No args = all docs.",
-		},
-		{
-			Name:        "recon.refresh",
-			Kind:        KindTool,
-			Description: "Incremental cache update — re-scans changed files only. No args needed.",
-			Command:     []string{"recon", "refresh"},
-			Output:      "text",
-			Safety:      SafetyLevelSafe,
-			Builtin:     true,
-			ArgsHint:    "No arguments required",
-		},
 		// --- Schema: database intelligence ---
 		{
 			Name:        "schema.overview",

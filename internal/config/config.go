@@ -324,7 +324,7 @@ func StarterConfigYAML() []byte {
 #     - "generated/**"
 
 # Tools — which built-in tool groups Rivet exposes over MCP.
-# recon.* and witness.* are always on. schema.* and vaulty.* are registered only
+# witness.* is always on. schema.* and vaulty.* are registered only
 # when Rivet detects you use them (a schema: section below / an existing vault),
 # so a project that uses neither spends no context window on their definitions.
 # Set either to true to force it on, or false to force it off.

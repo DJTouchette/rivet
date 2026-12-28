@@ -25,11 +25,8 @@ import (
 // of the intended behavior: the "only nudge after 2+ investigations" throttle
 // never engaged, so the nudge fired on the first recon call of every session.
 //
-// The MCP server does all of this properly and under test — see
-// contextFirstMessage, learnNudgeMessage and promoteMessage in internal/mcp.
-// It tracks recon calls in session state, suppresses the context-first nudge
-// once rivet.context-show is called, resets the counter on rivet.learn, and
-// counts real un-promoted files for the promotion nudge.
+// What nudging remains lives in the MCP server, under test — see
+// promoteMessage in internal/mcp, which counts real un-promoted files.
 //
 // So the hooks are gone. removeLegacyHooks cleans them out of projects that ran
 // an older `rivet init`; leaving them behind would double-nudge on every call.

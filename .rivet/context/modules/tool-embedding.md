@@ -22,21 +22,24 @@ look similar from the outside and are not interchangeable.
 Four sibling tools live in their own repos under the same umbrella. Rivet
 integrates them **two different ways**, deliberately.
 
-**In-process (recon, witness, vaulty).** Each exports its cobra root command
+**In-process (recon, witness, vaulty).** Recon is embedded but not exposed: it
+has no capabilities, runner or CLI command. It indexes the repo for witness,
+`rivet context scaffold` and code docs, which call `recon.Run` directly.
+ Each exports its cobra root command
 from `<sibling>/pkg/embedded`. Rivet wraps that in a ~35-line adapter
 (`internal/{recon,witness,vaulty}/*.go`) that swaps stdout/stderr for buffers,
 sets `SilenceErrors`/`SilenceUsage`, and returns
 `(stdout, stderr, exitCode, err)`. The adapters register as `InProcessRunner`s
-in `internal/cli/serve.go`, keyed by the **first element of a capability's
+in `newExecutor` (`internal/cli/project.go`), keyed by the **first element of a capability's
 `Command` slice**:
 
-    exec.RegisterInProcess("recon", recon.Run)
+    exec.RegisterInProcess("witness", witness.Run)
 
 `internal/capabilities/builtins.go` then declares capabilities as plain data
-(`Command: []string{"recon", "grep"}`). `Executor.RunCapability` checks
+(`Command: []string{"witness", "select"}`). `Executor.RunCapability` checks
 `cap.Builtin`, looks up `Command[0]` in the runner map, and calls in-process;
 anything unmatched falls through to `os/exec`. A user's project-CLI capability
-from `.rivet/capabilities.yaml` and a built-in recon tool therefore travel the
+from `.rivet/capabilities.yaml` and a built-in witness tool therefore travel the
 identical code path — the only difference is whether a runner is registered for
 that prefix.
 
@@ -51,9 +54,9 @@ at all.
 - `internal/{recon,witness,vaulty}/*.go` — the buffering adapters
 - `internal/capabilities/executor.go` — `Command[0]` dispatch to in-process vs `os/exec`
 - `internal/capabilities/builtins.go` — capability declarations (data, not code)
-- `internal/cli/serve.go` — where runners are registered
+- `internal/cli/project.go` — `newExecutor`, where runners are registered
 - `internal/rally/pins.go` — the on-disk provider, not an embed
-- `internal/cli/{recon,witness,vaulty}.go` — same commands re-parented as `rivet <tool>` CLI subtrees
+- `internal/cli/{witness,vaulty}.go` — same commands re-parented as `rivet <tool>` CLI subtrees
 
 ## Failure modes
 
@@ -126,8 +129,8 @@ discovery; ambient Cargo configuration and external graphs remain outside it.
   root, and running it from a subdirectory builds a second (self-consistent)
   cache there. `internal/witness/cache_test.go` asserts the adapters land in one
   directory.
-- `serve.go` calls `rivetctx.LoadCodeDocs(recon.Run)` at startup, so recon is
-  not only proxied — it *feeds* the context system by extracting `rivet:context`
+- `serve.go` calls `rivetctx.LoadCodeDocs(recon.Run)` at startup, so recon
+  *feeds* the context system by extracting `rivet:context`
   comments and `.context/` sidecars. This doubles as cache warming, which is why
   the first tool call is fast.
 - Adding a new sibling tool is three steps: export `<sibling>/pkg/embedded`, add an

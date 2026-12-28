@@ -17,6 +17,8 @@ import (
 func TestNegotiateVersion(t *testing.T) {
 	cases := map[string]string{
 		"2025-06-18": "2025-06-18",
+		"2025-11-25": "2025-11-25",
+		"2026-07-28": "2025-11-25", // has no initialize; a client sending one gets the newest that does
 		"2024-11-05": "2024-11-05",
 		"2099-01-01": supportedProtocolVersions[0], // unknown → our newest; the client decides
 		"":           protocolVersion,              // no negotiation attempted
@@ -93,14 +95,18 @@ func TestIntentApproveNeedsThePersonsAnswer(t *testing.T) {
 		{"dismissed", func(string, map[string]interface{}) (*ElicitResult, error) {
 			return &ElicitResult{Action: ElicitCancel}, nil
 		}, false, "dismissed"},
-		{"wrong confirmation", func(string, map[string]interface{}) (*ElicitResult, error) {
-			return &ElicitResult{Action: ElicitAccept, Content: map[string]interface{}{"confirm": "yes"}}, nil
-		}, false, "did not match"},
-		{"accepted with the rule ID", func(msg string, schema map[string]interface{}) (*ElicitResult, error) {
-			if !strings.Contains(msg, "+ - **BIL-002** Credit notes never exceed the invoice.") || !strings.Contains(msg, "Type BIL-002") {
+		{"submitted with no", func(string, map[string]interface{}) (*ElicitResult, error) {
+			return &ElicitResult{Action: ElicitAccept, Content: map[string]interface{}{"approve": false}}, nil
+		}, false, "declined"},
+		// What Codex sends when it accepts a prompt nobody saw.
+		{"accepted without an answer", func(string, map[string]interface{}) (*ElicitResult, error) {
+			return &ElicitResult{Action: ElicitAccept, Content: map[string]interface{}{}}, nil
+		}, false, "no answer to the approval question"},
+		{"approved", func(msg string, schema map[string]interface{}) (*ElicitResult, error) {
+			if !strings.Contains(msg, "+ - **BIL-002** Credit notes never exceed the invoice.") {
 				t.Errorf("prompt doesn't show the change:\n%s", msg)
 			}
-			return &ElicitResult{Action: ElicitAccept, Content: map[string]interface{}{"confirm": " BIL-002 "}}, nil
+			return &ElicitResult{Action: ElicitAccept, Content: map[string]interface{}{"approve": true}}, nil
 		}, true, "is now a ratified rule"},
 	}
 	for _, c := range cases {
@@ -174,7 +180,7 @@ func TestIntentApproveOverTheWire(t *testing.T) {
 	if !strings.Contains(params["message"].(string), "BIL-002") {
 		t.Fatalf("elicitation message = %v", params["message"])
 	}
-	if _, ok := params["requestedSchema"].(map[string]interface{})["properties"].(map[string]interface{})["confirm"]; !ok {
+	if _, ok := params["requestedSchema"].(map[string]interface{})["properties"].(map[string]interface{})["approve"]; !ok {
 		t.Fatalf("schema = %v", params["requestedSchema"])
 	}
 
@@ -187,7 +193,7 @@ func TestIntentApproveOverTheWire(t *testing.T) {
 	send(`{"jsonrpc":"2.0","id":9,"method":"tools/list","params":{}}`)
 
 	idJSON, _ := json.Marshal(ask["id"])
-	send(`{"jsonrpc":"2.0","id":` + string(idJSON) + `,"result":{"action":"accept","content":{"confirm":"BIL-002"}}}`)
+	send(`{"jsonrpc":"2.0","id":` + string(idJSON) + `,"result":{"action":"accept","content":{"approve":true}}}`)
 
 	first := recv()
 	if first["id"] != float64(7) {
@@ -219,6 +225,7 @@ func TestIntentApproveRefusedWithoutElicitationCapability(t *testing.T) {
 	for _, init := range []string{
 		`{"protocolVersion":"2025-06-18","capabilities":{}}`,
 		`{"protocolVersion":"2024-11-05","capabilities":{"elicitation":{}}}`,
+		`{"protocolVersion":"2025-11-25","capabilities":{"elicitation":{"url":{}}}}`,
 	} {
 		in := strings.NewReader(
 			`{"jsonrpc":"2.0","id":0,"method":"initialize","params":` + init + `}` + "\n" +
@@ -265,22 +272,22 @@ func TestIntentApproveStopsWaitingWhenCancelled(t *testing.T) {
 }
 
 // TestApprovalSchemaFitsCodex pins the form to what Codex can render as a
-// text input and will never auto-accept. See approvalSchema.
+// yes/no question and will never auto-accept. See approvalSchema.
 func TestApprovalSchemaFitsCodex(t *testing.T) {
 	schema := approvalSchema("BIL-012")
 	props := schema["properties"].(map[string]interface{})
 	if len(props) == 0 {
 		t.Fatal("an elicitation schema without properties is auto-accepted by Codex under approval_policy=never")
 	}
-	allowed := map[string]bool{"type": true, "title": true, "description": true, "minLength": true, "maxLength": true, "format": true, "default": true}
+	allowed := map[string]bool{"type": true, "title": true, "description": true, "default": true}
 	for name, raw := range props {
 		for key := range raw.(map[string]interface{}) {
 			if !allowed[key] {
-				t.Errorf("property %q uses %q: Codex would drop the text input and fall back to accept/decline", name, key)
+				t.Errorf("property %q uses %q: Codex would drop the question and fall back to accept/decline", name, key)
 			}
 		}
 		if raw.(map[string]interface{})["default"] != nil {
-			t.Errorf("property %q has a default — a pre-filled confirmation defeats typing it", name)
+			t.Errorf("property %q has a default — a pre-ticked approval approves by reflex", name)
 		}
 	}
 }

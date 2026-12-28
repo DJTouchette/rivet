@@ -4,11 +4,50 @@ owner: djtouchette
 last_reviewed: 2026-07-24
 related_paths:
   - "internal/cli/**"
+  - "cmd/rivet/**"
+  - "internal/doctor/**"
+  - "internal/provider/**"
+  - "internal/sync/**"
 ---
 
 # Cli
 
-Source: `internal/cli/` (26 files)
+Source: `internal/cli/`
+
+<!-- rivet:structure -->
+## Structure
+
+_Generated from the code by `rivet context refresh`. Edits here are overwritten._
+
+- **Depends on:** capabilities, context, mcp, projectcli, schema
+- **Used by:** no other domain
+
+`cmd/rivet/`
+
+- `main.go`
+
+`internal/cli/`
+
+- `context.go`
+- `root.go`: `NewRootCmd`
+- `runbook.go`
+- `serve.go`
+- and 20 more
+
+`internal/doctor/`
+
+- `doctor.go`: `Status`, `Check`, `Result`, `Run`
+
+`internal/provider/`
+
+- `claude.go`: `Claude`
+- `codex.go`: `Codex`
+- `provider.go`: `Provider`, `All`, `New`, `Resolve`, `Names`
+
+`internal/sync/`
+
+- `sync.go`: `GenerateInstructions`, `WriteInstructions`, `GenerateClaudeMD`, `WriteClaudeMD`
+<!-- /rivet:structure -->
 
 ## High-risk files
 

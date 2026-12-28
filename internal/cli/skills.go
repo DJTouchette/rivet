@@ -149,6 +149,7 @@ Writing guidelines:
 - Write for an AI reader — focus on how things connect, not what is obvious from the code
 - Keep each doc concise: 20-40 lines of content
 - Preserve existing frontmatter and high-risk files sections
+- Leave the Structure section between the ` + "`<!-- rivet:structure -->`" + ` markers alone; ` + "`rivet context refresh`" + ` generates it, so Key modules should explain rather than repeat it
 - Don't exhaustively list every function; focus on what matters for someone making changes
 
 ### 4. Draft the business rules
@@ -197,7 +198,7 @@ Fill out the rivet context documents in .rivet/context/ that have placeholder se
 
 4. Keep each document concise — aim for 20-40 lines of content per doc. Don't exhaustively list every function; focus on what matters for someone making changes.
 
-5. Preserve the existing frontmatter (tags, related_paths) and any high-risk files sections. Only fill in the placeholder sections.
+5. Preserve the existing frontmatter (tags, related_paths) and any high-risk files sections. Only fill in the placeholder sections. Leave the Structure section between the ` + "`<!-- rivet:structure -->`" + ` markers alone; ` + "`rivet context refresh`" + ` generates it.
 
 6. If the code depends on a business rule that no intent doc states, tell the user and offer to draft it with ` + "`rivet.intent-propose`" + `. Don't write it into a context doc as if it were decided.
 
@@ -217,7 +218,7 @@ curated layer (.rivet/context/) — for the capture layer (learning log), use
 
 1. Run ` + "`rivet context list`" + ` to see all context documents.
 
-2. Run ` + "`rivet context lint`" + ` — address ` + "`missing-owner`" + `, ` + "`stale-review`" + `,
+2. Run ` + "`rivet context refresh`" + ` to bring the generated Structure sections up to date, then ` + "`rivet context lint`" + ` — address ` + "`missing-owner`" + `, ` + "`stale-review`" + `,
    ` + "`stale-related-path`" + `, ` + "`stale-reference`" + ` findings.
 
 3. For each document, read it and check for:

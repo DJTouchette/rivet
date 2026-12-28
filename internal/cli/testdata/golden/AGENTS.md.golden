@@ -51,7 +51,7 @@ Rivet is available as an MCP server. **The business rules in `.rivet/intent/` co
 
 ### Understand tasks (explain, audit, review, investigate)
 
-Most questions are already answered in the rules and context docs.
+Most questions are already answered in the rules and context docs. To see how the project is laid out, or what a change to one domain could reach, start with **`rivet.map`**.
 
 1. **`rivet.context-recommend`** with your task description — it lists the business rules that apply, then the ranked docs with the passages that best match, which often answer the question outright
 2. **`rivet.context-show`** to read further — pass `section` for one heading; a doc too large for one response returns an outline and is paged with `page`
@@ -65,7 +65,8 @@ Most questions are already answered in the rules and context docs.
 3. Find the callers of what you change with your own search tools, then make the change
 4. **`rivet.intent`** with `{"changes": true}` — the rules your change touches and the tests that prove them
 5. **`witness.select`** on the files you changed — the other tests to run before committing
-6. **`rivet.learn`**: you MUST record any non-obvious finding. This is not optional.
+6. If you added, moved or renamed files or exported symbols, run `rivet context refresh` — it rewrites each domain doc's generated Structure section, which CI checks. Never edit that section by hand. Code in a new directory needs a domain doc whose `related_paths` cover it
+7. **`rivet.learn`**: you MUST record any non-obvious finding. This is not optional.
 
 ### Reusable operations
 
@@ -77,6 +78,7 @@ Ask yourself: "Will someone need to do this again?" If yes, wrap it in the proje
 
 | Tool | Args | Example |
 |------|------|---------|
+| `rivet.map` | none | `{}` — every domain, where it lives, what it depends on and what uses it |
 | `rivet.context-recommend` | `{"query": "..."}` | `{"query": "how does billing work"}` |
 | `rivet.context-show` | `{"name": "..."}`, plus optional `"section"` or `"page"` | `{"name": "billing"}`, `{"name": "billing", "section": "Gotchas"}` |
 | `rivet.intent` | `{"path": "..."}`, `{"id": "..."}` or `{"changes": true}` | `{"path": "lib/app/billing/invoice.ex"}`, `{"id": "BIL-001"}` |

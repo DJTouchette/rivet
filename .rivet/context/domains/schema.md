@@ -8,7 +8,68 @@ related_paths:
 
 # Schema
 
-Source: `internal/schema/` (36 files)
+Source: `internal/schema/`
+
+<!-- rivet:structure -->
+## Structure
+
+_Generated from the code by `rivet context refresh`. Edits here are overwritten._
+
+- **Depends on:** no other domain
+- **Used by:** cli
+
+`internal/schema/`
+
+- `schema.go`: `NewCommand`, `Run`
+
+`internal/schema/analyze/`
+
+- `analyze.go`: `Inputs`, `Report`, `Run`, `DetectUnused`, `DetectRedundant`, `DetectMissing`, …
+
+`internal/schema/cache/`
+
+- `cache.go`: `Gap`, `Entry`, `Store`, `Default`, `Open`
+
+`internal/schema/catalog/`
+
+- `catalog.go`: `Catalog`, `Factory`, `Register`, `Open`
+
+`internal/schema/catalog/mssql/`
+
+- `mssql.go`: `New`
+
+`internal/schema/catalog/postgres/`
+
+- `postgres.go`: `New`
+
+`internal/schema/cli/`
+
+- `coverage.go`
+- `indexes.go`
+- `root.go`: `NewRoot`
+- `runtime.go`
+- and 6 more
+
+`internal/schema/config/`
+
+- `config.go`: `Config`, `Database`, `MigrationsConfig`, `CodeScanConfig`, `CacheConfig`, `Default`, …
+
+`internal/schema/migrations/`
+
+- `migrations.go`: `Options`, `Result`, `Parse`, `ParseAll`
+
+`internal/schema/queryextract/`
+
+- `dapper.go`
+- `extract.go`: `Options`, `Extractor`, `All`, `Scan`
+- `gosql.go`
+- `sqlparse.go`: `ParseShape`
+- and 2 more
+
+`internal/schema/types/`
+
+- `types.go`: `Engine`, `Schema`, `Table`, `Column`, `Index`, `ForeignKey`, …
+<!-- /rivet:structure -->
 
 ## High-risk files
 

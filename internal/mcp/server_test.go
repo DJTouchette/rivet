@@ -173,11 +173,11 @@ func TestToolsList(t *testing.T) {
 	var result toolsListResult
 	unmarshalResult(t, resp, &result)
 
-	// 9 rivet tools (context-list/show/recommend, runbook, learn, runbook-draft,
+	// 10 rivet tools (map, context-list/show/recommend, runbook, learn, runbook-draft,
 	// intent, intent-propose, intent-approve) + 2 rally pin tools + 2 registry
-	// capabilities = 13
-	if len(result.Tools) != 13 {
-		t.Fatalf("expected 13 tools, got %d", len(result.Tools))
+	// capabilities = 14
+	if len(result.Tools) != 14 {
+		t.Fatalf("expected 14 tools, got %d", len(result.Tools))
 	}
 
 	byName := map[string]Tool{}
@@ -190,7 +190,7 @@ func TestToolsList(t *testing.T) {
 	// Built-in rivet tools come first, in declaration order.
 	wantOrder := []string{
 		"rivet.intent", "rivet.intent-propose", "rivet.intent-approve",
-		"rivet.context-list", "rivet.context-show", "rivet.context-recommend",
+		"rivet.map", "rivet.context-list", "rivet.context-show", "rivet.context-recommend",
 		"rivet.runbook", "rivet.learn", "rivet.runbook-draft",
 		"rally.pin", "rally.unpin",
 		// Registry capabilities follow (sorted by name).

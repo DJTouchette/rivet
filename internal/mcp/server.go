@@ -71,7 +71,7 @@ type initializeResult struct {
 const serverInstructions = "Rivet holds this project's business rules (intent) and its context docs. " +
 	"Rules in .rivet/intent/ are requirements ratified by people: call rivet.intent with the path of each file before changing business logic, and with {\"changes\": true} before reporting done. " +
 	"If a change would break a rule, stop and ask the user. Draft new or changed rules with rivet.intent-propose, never by editing .rivet/intent/; only the user can approve them. " +
-	"For background on an area, call rivet.context-recommend."
+	"rivet.map shows the project's domains, where they live and how they connect; for background on an area, call rivet.context-recommend."
 
 type serverCapabilities struct {
 	Tools     *toolsCapability     `json:"tools,omitempty"`
@@ -219,6 +219,8 @@ type Server struct {
 	runbooks     []*rivetctx.Document // actionable procedures (KindRunbook)
 	code         []*rivetctx.Document // docs extracted from code comments / .context/ sidecars (KindCode)
 	intents      []*rivetctx.Document // business rules (KindIntent), shown apart from descriptive docs
+	contextDir   string               // where rivet.map reads domain docs, fresh on each call
+	codeIndex    rivetctx.CodeIndexer // nil when structure tracking isn't wired
 	intentRoot   string               // project root scanned for rivet:intent markers
 	intentOpts   rivetctx.ScanOptions // marker scan excludes
 	intentDir    string               // where rivet.intent-propose files proposals
@@ -259,6 +261,14 @@ func NewServer(reg *capabilities.Registry, exec *capabilities.Executor, contexts
 		intentDir:    rivetctx.IntentDir,
 		logger:       log.New(io.Discard, "", 0),
 	}
+}
+
+// SetCodeIndex wires rivet.map: the directory domain docs are read from and
+// the index of the code they describe. Both are read on each call, so the map
+// shows files and docs changed since the server started.
+func (s *Server) SetCodeIndex(contextDir string, index rivetctx.CodeIndexer) {
+	s.contextDir = contextDir
+	s.codeIndex = index
 }
 
 // SetIntent attaches business-rule docs (KindIntent). root is the project
@@ -554,6 +564,12 @@ func (s *Server) handleToolsList(req *Request) *Response {
 			},
 		},
 		Tool{
+			Name: "rivet.map",
+			Description: "[safe] The project's structure at a glance, read from the code now: every domain, the directories it lives in, which domains it depends on and which use it, and any code no domain covers. " +
+				"Call it first in a project you don't know, or to see what a change to one domain could reach. For one domain's files, main symbols and gotchas, use rivet.context-show.",
+			InputSchema: inputSchema{Type: "object"},
+		},
+		Tool{
 			Name:        "rivet.context-list",
 			Description: "[safe] List all available context documents (domains, modules, paradigms)",
 			InputSchema: inputSchema{Type: "object"},
@@ -760,6 +776,8 @@ func (s *Server) handleToolsCall(req *Request) *Response {
 
 	// Route built-in rivet tools.
 	switch params.Name {
+	case "rivet.map":
+		return s.handleMap(req)
 	case "rivet.context-list":
 		return s.handleContextList(req)
 	case "rivet.context-show":

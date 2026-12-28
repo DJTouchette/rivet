@@ -10,11 +10,15 @@
 #               to .rivet/wiki/. Point at an existing docs/ tree or a checked-out
 #               Azure DevOps wiki (itself a git repo of markdown). Your team keeps
 #               those checkouts current; rivet only reads them.
+# structure_ignore: globs left out of structure tracking — never listed in a domain
+#               doc's Structure section or reported as code no domain covers.
 # context:
 #   auto_compact: false
 #   wiki_paths:
 #     - "../project.wiki/**"
 #     - "docs/**"
+#   structure_ignore:
+#     - "scripts/**"
 
 # Tools — which built-in tool groups Rivet exposes over MCP.
 # witness.* is always on. schema.* and vaulty.* are registered only

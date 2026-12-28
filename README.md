@@ -200,7 +200,7 @@ Retries are owned by the scheduler — see [[payment-retry]] before changing thi
 
 ### Keeping Docs Honest
 
-`rivet context lint` is the thing that stops a context doc from quietly becoming a lie. It checks curated docs for missing tags, paths, owner and review date; runbooks for triggers, owner and a `last_tested` that isn't ancient; and every doc for placeholder sections left unfilled, backtick-quoted paths that no longer exist, broken `[[links]]`, and two docs sharing a name (which makes lookup ambiguous).
+`rivet context lint` is the thing that stops a context doc from quietly becoming a lie. It checks curated docs for missing tags, paths, owner and review date; runbooks for triggers, owner and a `last_tested` that isn't ancient; and every doc for placeholder sections left unfilled, backtick-quoted paths that no longer exist, broken `[[links]]`, and two docs sharing a name (which makes lookup ambiguous). It also holds each [Structure section](#structure-tracking) to the code.
 
 It also flags **untagged themes** — a subject the body dwells on that no tag covers. Tags are how retrieval learns what a doc is about, and they're the part nobody re-reads: prose gets rewritten, frontmatter gets written once. A doc drifts until it's genuinely about something its tags never mention, and then it simply stops being findable by that thing. Running this on rivet's own docs turned up a schema doc that said "snapshot" thirteen times and never tagged it. Wiki docs are free-form and often imported, so only the universal rules apply. Code-extracted docs are exempt from frontmatter rules — a `rivet:context` comment has nowhere to put an owner.
 
@@ -235,6 +235,34 @@ src/orders/
 ```
 
 These show up in `rivet.context-recommend` (weighted just below curated context docs, above wiki) and as `rivet://code/...` resources.
+
+### Structure Tracking
+
+A domain doc has two halves. People write what the code can't tell you: the overview, failure modes, gotchas. Rivet writes the rest, the part that goes stale fastest. Each doc in `.rivet/context/domains/` carries a generated section:
+
+```markdown
+<!-- rivet:structure -->
+## Structure
+
+_Generated from the code by `rivet context refresh`. Edits here are overwritten._
+
+- **Depends on:** customers, payments
+- **Used by:** api
+
+`src/orders/`
+
+- `handler.go`: `Handler`, `NewHandler`
+- `repo.go`: `Repo`, `Order`
+<!-- /rivet:structure -->
+```
+
+- **`rivet context refresh`** rewrites that section from the code, in every domain doc or just the ones you name. Nothing outside the markers changes, and `last_reviewed` is left alone.
+- **`rivet context lint`** fails when a section no longer matches the code, and warns about directories no domain or module doc covers. The checks start once any domain doc has the section, so upgrading won't break your CI.
+- **`rivet.map`** (or `rivet context map`) shows every domain at once: where it lives, what it depends on, what uses it, and what nobody has claimed. It reads the code on each call; on a project with thousands of files that changed since the last full index, it answers from a quicker index and says its connections may lag.
+
+A domain owns the files its `related_paths` cover. When two docs cover a file, the more specific directory wins; naming a single file marks it as related without taking it from the domain that covers its directory. Tests, vendored code and generated code are left out. Keep anything else out with `context.structure_ignore` in `.rivet/config.yaml`.
+
+Dependencies come from imports, so two domains that only meet over HTTP, a queue or a shared table won't show as connected. Where some imports can't be resolved, the section says so.
 
 ### Semantic Retrieval (optional)
 
@@ -565,6 +593,8 @@ rivet run <args...>           Pass through to your registered project CLI
 rivet context list            List context docs
 rivet context show <name>     Read one (--section <heading>, --page N for large docs)
 rivet context scaffold        Generate starter docs from your codebase
+rivet context refresh         Rewrite each domain doc's Structure section from the code
+rivet context map             Show the domains, where they live and how they connect
 rivet context recommend <q>   "What context is relevant to this task?" (quotes the matching passages)
 rivet context index           Precompute embeddings for semantic recommend (optional)
 rivet runbook find <symptom>  Find the operational runbook for a symptom

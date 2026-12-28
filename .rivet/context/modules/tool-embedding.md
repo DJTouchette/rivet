@@ -7,6 +7,7 @@ related_paths:
   - "internal/witness/**"
   - "internal/vaulty/**"
   - "internal/rally/**"
+  - "scripts/**"
   - "internal/capabilities/executor.go"
   - "internal/cli/serve.go"
 ---
@@ -25,6 +26,11 @@ integrates them **two different ways**, deliberately.
 **In-process (recon, witness, vaulty).** Recon is embedded but not exposed: it
 has no capabilities, runner or CLI command. It indexes the repo for witness,
 `rivet context scaffold` and code docs, which call `recon.Run` directly.
+Structure tracking uses recon's *library* (`internal/recon/codefiles.go`),
+because the CLI never prints the import graph. It indexes from scratch, not
+through the shared cache: recon's incremental refresh leaves unchanged importers
+with stale edges when files are added, so a warm cache disagrees with CI. The
+exact result is kept in `codefiles.json` in the cache directory until a file changes.
  Each exports its cobra root command
 from `<sibling>/pkg/embedded`. Rivet wraps that in a ~35-line adapter
 (`internal/{recon,witness,vaulty}/*.go`) that swaps stdout/stderr for buffers,

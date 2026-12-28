@@ -8,7 +8,40 @@ related_paths:
 
 # Context
 
-Source: `internal/context/` (37 files)
+Source: `internal/context/`
+
+<!-- rivet:structure -->
+## Structure
+
+_Generated from the code by `rivet context refresh`. Edits here are overwritten._
+
+- **Depends on:** no other domain
+- **Used by:** cli, mcp
+
+`internal/context/`
+
+- `intent.go`: `IntentScope`, `RuleClass`, `Rule`, `IsRuleID`, `LoadIntent`, `ParseRules`, …
+- `intent_apply.go`: `ProposalPlan`, `ResolveIntentProposal`, `PlanProposal`, `ApplyProposalPlan`, `RejectIntentProposal`, `LineDiff`, …
+- `intent_propose.go`: `NewIntentProposal`, `IntentProposal`, `RuleFingerprint`, `DefaultRulePrefix`, `NextRuleID`, `CreateIntentProposal`, …
+- `intent_refs.go`: `RuleRef`, `ScanOptions`, `ScanRuleRefs`, `ScanRuleRefsAt`, `IsTestFile`, `MatchesAny`
+- `intent_render.go`: `FormatRuleLine`, `FormatRuleDetail`, `FormatIntentSummary`, `FormatRulesForPath`, `FormatAffected`, `RecommendIntent`, …
+- `learnings.go`: `LearningEntry`, `LoadLearnings`, `NewLearning`, `CreateLearning`, `MarkPromoted`, `ArchiveLearning`, …
+- `recommend.go`: `Recommendation`, `Semantic`, `Option`, `WithSemantic`, `Recommend`, `LearningRecommendation`, …
+- `structure.go`: `CodeFile`, `CodeIndex`, `CodeIndexer`, `SectionState`, `Structure`, `DomainStructure`, …
+- and 13 more
+
+`internal/context/semantic/`
+
+- `chunk.go`
+- `config_env.go`: `ConfigFromEnv`, `OpenScorer`
+- `embedder.go`: `Vector`, `Embedder`, `Config`, `New`
+- `http.go`
+- `index.go`: `Indexable`, `IndexDocs`
+- `onnx.go`: `EnvORTLib`
+- `scorer.go`: `Scorer`, `NewScorer`
+- `store.go`: `Store`, `HashText`, `OpenStore`
+- and 1 more
+<!-- /rivet:structure -->
 
 ## High-risk files
 
@@ -56,6 +89,7 @@ promotion pass folds it into a curated doc.
 - `learnings.go` — `CreateLearning`, `CountActive`, `MarkPromoted`, `ArchiveLearning`
 - `wiki.go`, `runbook.go`, `codedocs.go` — the other three tiers
 - `semantic/` — embedding backends (onnx/ollama/openai) and the committable vector cache
+- `structure.go` — which domain owns each file, the generated Structure section, its lint rules and the project map
 - `lint.go` — staleness and quality checks, incl. runbook `last_tested`
 - `links.go` — `[[wikilink]]` extraction, resolution and rendering
 - `intent.go` — `LoadIntent`, `ParseRules` (section decides class), `LinkIntentDomains`, `governsPath`
@@ -77,6 +111,13 @@ promotion pass folds it into a curated doc.
 
 ## Gotchas
 
+- **Scoring and prose lint read `Document.Prose()`, not `Body`.** The generated
+  Structure section is full of file and domain names; scored as prose, every doc
+  would match its neighbours' names. New code that judges a doc's text wants
+  `Prose()`; code that displays it wants `Body`.
+- **The Structure section must render identically from any checkout.** It uses
+  only the tree, never git churn or history, or shallow CI clones would disagree
+  with the machine that ran refresh. Never feed it a `Lagging` index.
 - **The body signal is the best SECTION's score, not the whole body's.**
   `scoreSectionMatch` takes the max over sections (heading path included).
   Whole-body scoring let a 70 KB doc win on query words scattered across forty

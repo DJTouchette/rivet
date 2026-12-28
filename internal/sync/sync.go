@@ -53,7 +53,7 @@ func GenerateInstructions(p provider.Provider, caps []capabilities.Capability, d
 
 	// Tiered workflow.
 	b.WriteString("### Understand tasks (explain, audit, review, investigate)\n\n")
-	b.WriteString("Most questions are already answered in the rules and context docs.\n\n")
+	b.WriteString("Most questions are already answered in the rules and context docs. To see how the project is laid out, or what a change to one domain could reach, start with **`rivet.map`**.\n\n")
 	b.WriteString("1. **`rivet.context-recommend`** with your task description — it lists the business rules that apply, then the ranked docs with the passages that best match, which often answer the question outright\n")
 	b.WriteString("2. **`rivet.context-show`** to read further — pass `section` for one heading; a doc too large for one response returns an outline and is paged with `page`\n")
 	b.WriteString("3. **Read the source code** if the docs don't fully answer the question, using your own search tools to find it\n")
@@ -65,7 +65,8 @@ func GenerateInstructions(p provider.Provider, caps []capabilities.Capability, d
 	b.WriteString("3. Find the callers of what you change with your own search tools, then make the change\n")
 	b.WriteString("4. **`rivet.intent`** with `{\"changes\": true}` — the rules your change touches and the tests that prove them\n")
 	b.WriteString("5. **`witness.select`** on the files you changed — the other tests to run before committing\n")
-	b.WriteString("6. **`rivet.learn`**: you MUST record any non-obvious finding. This is not optional.\n\n")
+	b.WriteString("6. If you added, moved or renamed files or exported symbols, run `rivet context refresh` — it rewrites each domain doc's generated Structure section, which CI checks. Never edit that section by hand. Code in a new directory needs a domain doc whose `related_paths` cover it\n")
+	b.WriteString("7. **`rivet.learn`**: you MUST record any non-obvious finding. This is not optional.\n\n")
 
 	// Promote ad-hoc operations to project CLI.
 	b.WriteString("### Reusable operations\n\n")
@@ -78,6 +79,7 @@ func GenerateInstructions(p provider.Provider, caps []capabilities.Capability, d
 	b.WriteString("### Tool reference\n\n")
 	b.WriteString("| Tool | Args | Example |\n")
 	b.WriteString("|------|------|---------|\n")
+	b.WriteString("| `rivet.map` | none | `{}` — every domain, where it lives, what it depends on and what uses it |\n")
 	b.WriteString("| `rivet.context-recommend` | `{\"query\": \"...\"}` | `{\"query\": \"how does billing work\"}` |\n")
 	b.WriteString("| `rivet.context-show` | `{\"name\": \"...\"}`, plus optional `\"section\"` or `\"page\"` | `{\"name\": \"billing\"}`, `{\"name\": \"billing\", \"section\": \"Gotchas\"}` |\n")
 	b.WriteString("| `rivet.intent` | `{\"path\": \"...\"}`, `{\"id\": \"...\"}` or `{\"changes\": true}` | `{\"path\": \"lib/app/billing/invoice.ex\"}`, `{\"id\": \"BIL-001\"}` |\n")

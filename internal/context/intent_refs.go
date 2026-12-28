@@ -289,3 +289,7 @@ func IsTestFile(rel string) bool {
 	}
 	return false
 }
+
+// MatchesAny reports whether any of the globs covers a project-relative path,
+// by the same segment-wise rules related_paths use to govern a file.
+func MatchesAny(globs []string, rel string) bool { return excluded(rel, globs) }

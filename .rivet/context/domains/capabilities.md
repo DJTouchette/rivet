@@ -5,12 +5,37 @@ last_reviewed: 2026-07-24
 related_paths:
   - "internal/capabilities/**"
   - "internal/cli/project.go"
-  - "internal/config/config.go"
+  - "internal/config/**"
+  - "internal/policy/**"
 ---
 
 # Capabilities
 
-Source: `internal/capabilities/` (8 files)
+Source: `internal/capabilities/`
+
+<!-- rivet:structure -->
+## Structure
+
+_Generated from the code by `rivet context refresh`. Edits here are overwritten._
+
+- **Depends on:** no other domain
+- **Used by:** cli, mcp
+
+`internal/capabilities/`
+
+- `builtins.go`: `BuiltinGroups`, `BuiltinsFor`, `Builtins`
+- `executor.go`: `Result`, `InProcessRunner`, `Executor`, `NewExecutor`
+- `manifest.go`: `Manifest`, `ManifestCap`, `DefaultManifestPath`, `LoadManifest`, `LoadManifestOrNil`, `StarterManifest`, …
+- `registry.go`: `SafetyLevel`, `CapabilityKind`, `Param`, `Capability`, `Registry`, `NewRegistry`, …
+
+`internal/config/`
+
+- `config.go`: `Config`, `ContextConfig`, `IntentConfig`, `ToolsConfig`, `ProjectCLIConfig`, `PolicyDef`, …
+
+`internal/policy/`
+
+- `policy.go`: `Rule`, `Match`, `Violation`, `EnvLookup`, `Check`, `FormatViolations`, …
+<!-- /rivet:structure -->
 
 ## High-risk files
 

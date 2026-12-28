@@ -30,7 +30,7 @@ Fill out the rivet context documents in .rivet/context/ that have placeholder se
 
 4. Keep each document concise — aim for 20-40 lines of content per doc. Don't exhaustively list every function; focus on what matters for someone making changes.
 
-5. Preserve the existing frontmatter (tags, related_paths) and any high-risk files sections. Only fill in the placeholder sections.
+5. Preserve the existing frontmatter (tags, related_paths) and any high-risk files sections. Only fill in the placeholder sections. Leave the Structure section between the `<!-- rivet:structure -->` markers alone; `rivet context refresh` generates it.
 
 6. If the code depends on a business rule that no intent doc states, tell the user and offer to draft it with `rivet.intent-propose`. Don't write it into a context doc as if it were decided.
 

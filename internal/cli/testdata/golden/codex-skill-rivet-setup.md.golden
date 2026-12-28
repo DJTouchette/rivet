@@ -49,6 +49,7 @@ Writing guidelines:
 - Write for an AI reader — focus on how things connect, not what is obvious from the code
 - Keep each doc concise: 20-40 lines of content
 - Preserve existing frontmatter and high-risk files sections
+- Leave the Structure section between the `<!-- rivet:structure -->` markers alone; `rivet context refresh` generates it, so Key modules should explain rather than repeat it
 - Don't exhaustively list every function; focus on what matters for someone making changes
 
 ### 4. Draft the business rules

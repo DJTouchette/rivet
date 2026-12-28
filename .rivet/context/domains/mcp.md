@@ -4,6 +4,7 @@ owner: djtouchette
 last_reviewed: 2026-12-28
 related_paths:
   - "internal/mcp/**"
+  - "internal/pins/**"
   - "internal/cli/serve.go"
   - "internal/cli/hooks.go"
 ---
@@ -11,6 +12,27 @@ related_paths:
 # Mcp
 
 Source: `internal/mcp/`
+
+<!-- rivet:structure -->
+## Structure
+
+_Generated from the code by `rivet context refresh`. Edits here are overwritten._
+
+- **Depends on:** capabilities, context
+- **Used by:** cli
+
+`internal/mcp/`
+
+- `client.go`: `ElicitResult`, `Elicitor`
+- `intent.go`
+- `map.go`
+- `modern.go`
+- `server.go`: `Request`, `Response`, `RPCError`, `Tool`, `ToolCallResult`, `ContentItem`, …
+
+`internal/pins/`
+
+- `pins.go`: `Item`, `Provider`, `Writer`, `Registry`, `NewRegistry`
+<!-- /rivet:structure -->
 
 ## High-risk files
 
@@ -32,6 +54,7 @@ through to the capability registry and executor.
 - `server.go` — routing, tool list, resource list/read, most handlers
 - `client.go` — handshake era: version negotiation, mid-call elicitation
 - `modern.go` — 2026-07-28: per-request metadata, `server/discover`, approval across two calls
+- `map.go` — `rivet.map`, reading docs and code fresh on each call
 - `intent.go` — the `rivet.intent*` tools, including the approval decision both eras share
 - `handleToolsCall` — the switch; built-ins first, then registry dispatch
 - `handleLearn` — writes learning entries and emits the promotion nudge

@@ -8,7 +8,24 @@ related_paths:
 
 # Projectcli
 
-Source: `internal/projectcli/` (6 files)
+Source: `internal/projectcli/`
+
+<!-- rivet:structure -->
+## Structure
+
+_Generated from the code by `rivet context refresh`. Edits here are overwritten._
+
+- **Depends on:** no other domain
+- **Used by:** cli
+
+`internal/projectcli/`
+
+- `discover.go`: `DiscoveredCapability`, `DiscoverResult`, `DefaultDiscoverArgs`, `NormalizeDiscoverArgs`, `RunDiscover`
+- `manifest_merge.go`: `MergeStatus`, `CapMerge`, `MergeResult`, `MergeManifest`
+- `register.go`: `Target`, `ResolveTarget`, `StripBinaryPrefix`
+- `scaffold.go`: `ScaffoldResult`, `Scaffold`
+- `scaffold_elixir.go`: `ScaffoldElixir`
+<!-- /rivet:structure -->
 
 ## Overview
 

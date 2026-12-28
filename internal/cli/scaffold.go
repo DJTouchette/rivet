@@ -39,6 +39,7 @@ top-level source directories, hotspot analysis, and framework detection.`,
 			}
 
 			var wrote, skipped int
+			var newDomains []string
 			for _, doc := range docs {
 				dir := filepath.Dir(doc.path)
 				if err := os.MkdirAll(dir, 0755); err != nil {
@@ -63,6 +64,9 @@ top-level source directories, hotspot analysis, and framework detection.`,
 					return fmt.Errorf("writing %s: %w", doc.path, err)
 				}
 				wrote++
+				if filepath.Base(dir) == "domains" {
+					newDomains = append(newDomains, strings.TrimSuffix(filepath.Base(doc.path), ".md"))
+				}
 				fmt.Printf("  + %s\n", doc.path)
 				printScaffoldNote(doc)
 			}
@@ -71,6 +75,12 @@ top-level source directories, hotspot analysis, and framework detection.`,
 				fmt.Printf("\nDry run: would write %d files, skip %d existing\n", len(docs)-skipped, skipped)
 			} else {
 				fmt.Printf("\nScaffolded %d context docs (%d skipped)\n", wrote, skipped)
+				if len(newDomains) > 0 {
+					// Existing docs are left alone, as scaffold promises.
+					if err := refreshStructure(newDomains, false); err != nil {
+						return fmt.Errorf("docs were written, but not their Structure sections (run 'rivet context refresh'): %w", err)
+					}
+				}
 				if wrote > 0 {
 					fmt.Println("Review and edit them, then run 'rivet sync' to update CLAUDE.md")
 				}
@@ -357,7 +367,7 @@ func buildDomainDoc(domain domainInfo, hotspots []struct {
 	title := strings.ReplaceAll(domain.name, "_", " ")
 	title = strings.Title(title)
 	b.WriteString(fmt.Sprintf("# %s\n\n", title))
-	b.WriteString(fmt.Sprintf("Source: `%s/` (%d files)\n\n", domain.dirPath, domain.files))
+	b.WriteString(fmt.Sprintf("Source: `%s/`\n\n", domain.dirPath))
 
 	// Hotspot files in this domain.
 	// Match both lib/app/domain/ subdir files and lib/app/domain.ex context module.

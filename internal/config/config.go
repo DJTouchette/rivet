@@ -35,6 +35,12 @@ type ContextConfig struct {
 	// Azure DevOps wiki or an existing docs/ tree. The team is responsible for
 	// keeping those checkouts current; rivet only reads the markdown.
 	WikiPaths []string `yaml:"wiki_paths,omitempty"`
+
+	// StructureIgnore are globs (relative to the project root) left out of
+	// structure tracking: never listed in a domain doc's Structure section, and
+	// never reported as code no domain covers. Use it for one-off scripts and
+	// generated code.
+	StructureIgnore []string `yaml:"structure_ignore,omitempty"`
 }
 
 // IntentConfig controls how intent docs (.rivet/intent/) are checked against
@@ -308,11 +314,15 @@ func StarterConfigYAML() []byte {
 #               to .rivet/wiki/. Point at an existing docs/ tree or a checked-out
 #               Azure DevOps wiki (itself a git repo of markdown). Your team keeps
 #               those checkouts current; rivet only reads them.
+# structure_ignore: globs left out of structure tracking — never listed in a domain
+#               doc's Structure section or reported as code no domain covers.
 # context:
 #   auto_compact: false
 #   wiki_paths:
 #     - "../project.wiki/**"
 #     - "docs/**"
+#   structure_ignore:
+#     - "scripts/**"
 
 # Intent — business rules in .rivet/intent/, checked against rivet:intent
 # markers in the code by 'rivet intent check' and 'rivet context lint'.
@@ -324,7 +334,7 @@ func StarterConfigYAML() []byte {
 #     - "generated/**"
 
 # Tools — which built-in tool groups Rivet exposes over MCP.
-# recon.* and witness.* are always on. schema.* and vaulty.* are registered only
+# witness.* is always on. schema.* and vaulty.* are registered only
 # when Rivet detects you use them (a schema: section below / an existing vault),
 # so a project that uses neither spends no context window on their definitions.
 # Set either to true to force it on, or false to force it off.

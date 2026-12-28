@@ -44,7 +44,7 @@ func TestEnsureAgents_WritesRivetExplorer(t *testing.T) {
 	if !strings.Contains(content, "model: haiku") {
 		t.Fatalf("agent file missing model override: %s", content)
 	}
-	if !strings.Contains(content, "tools: Read, Grep, Glob, mcp__rivet__rivet_context-recommend") {
+	if !strings.Contains(content, "tools: Read, Grep, Glob, mcp__rivet__rivet_map, mcp__rivet__rivet_context-recommend") {
 		t.Fatalf("agent file missing tool restrictions: %s", content)
 	}
 	if strings.Contains(content, "mcp__rivet__rivet_learn") {
@@ -53,8 +53,8 @@ func TestEnsureAgents_WritesRivetExplorer(t *testing.T) {
 	if !strings.Contains(content, "`rivet.context-recommend`") {
 		t.Fatalf("agent file missing rivet workflow guidance: %s", content)
 	}
-	if !strings.Contains(content, "`recon.search`") {
-		t.Fatalf("agent file missing recon guidance: %s", content)
+	if !strings.Contains(content, "`rivet.intent`") {
+		t.Fatalf("agent file missing business-rule guidance: %s", content)
 	}
 
 	investigatorPath := filepath.Join(tmp, ".claude", "agents", "rivet-investigator.md")
@@ -103,7 +103,7 @@ func TestEnsureAgents_RefreshesExistingAndKeepsTheOldCopy(t *testing.T) {
 	if string(data) == "stale brief" {
 		t.Error("an outdated brief was left in place")
 	}
-	if !strings.Contains(string(data), "recon.grep") {
+	if !strings.Contains(string(data), "rivet.intent") {
 		t.Errorf("refreshed brief does not look like the shipped one: %.60q", data)
 	}
 

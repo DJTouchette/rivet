@@ -257,14 +257,14 @@ func TestSchemaStatusNamesWhatCanAnswer(t *testing.T) {
 	}
 }
 
-// An ungated group must never be reported as missing — recon and witness need
+// An ungated group must never be reported as missing — witness needs
 // no configuration, so there is nothing to warn about.
 func TestToolGroupsSaysNothingAboutUngatedTools(t *testing.T) {
 	r := &Result{}
 	r.checkToolGroups(capabilities.BuiltinGroups{})
 
 	for _, c := range r.Checks {
-		if strings.Contains(c.Name, "recon") || strings.Contains(c.Name, "witness") {
+		if strings.Contains(c.Name, "witness") {
 			t.Errorf("unexpected check for an ungated group: %s", c.Name)
 		}
 	}

@@ -87,6 +87,8 @@ Configure Claude Code to use this server by adding to your MCP settings:
 			rivetctx.LinkIntentDomains(intents, contexts)
 			srv.SetIntent(intents, ".", rivetctx.ScanOptions{Exclude: cfg.Intent.Exclude})
 
+			srv.SetCodeIndex(".rivet/context", codeIndex(true))
+
 			// Optional embedding-based recommend signal. Disabled unless
 			// RIVET_EMBED_BACKEND is set; failures degrade to lexical-only.
 			if scorer, err := semantic.OpenScorer(cmd.Context(), semantic.ConfigFromEnv(), semantic.DefaultStoreDir); err != nil {

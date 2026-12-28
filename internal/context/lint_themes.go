@@ -71,7 +71,7 @@ func untaggedThemes(doc *Document, docFreq map[string]int, corpusSize int) []the
 		return nil
 	}
 
-	counts := bodyTermCounts(doc.Body)
+	counts := bodyTermCounts(doc.Prose())
 	if len(counts) == 0 {
 		return nil
 	}
@@ -280,7 +280,7 @@ var themeStopWords = map[string]bool{
 func bodyTermDocFreq(docs []*Document) map[string]int {
 	freq := make(map[string]int)
 	for _, doc := range docs {
-		for term := range bodyTermCounts(doc.Body) {
+		for term := range bodyTermCounts(doc.Prose()) {
 			freq[term]++
 		}
 	}

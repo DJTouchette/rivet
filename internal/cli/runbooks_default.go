@@ -112,6 +112,11 @@ var supersededRunbooks = map[string][]string{
 	"setup-semantic-search.md": {
 		"ee42b3d14026109ab89888e8376ef1d035ec3bf61b4e129bb04ae61c751f29fc",
 	},
+	// Claimed a missing model only warned and that unindexed docs went
+	// unmatched; corrected when the steps were next run for real.
+	"reindex-embeddings.md": {
+		"3280bb307ebe278f502cb041dd802963a39d2e0b759c14f94966f523549d313b",
+	},
 }
 
 // isSupersededRunbook reports whether content is byte-identical to a version

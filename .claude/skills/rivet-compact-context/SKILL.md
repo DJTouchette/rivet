@@ -11,7 +11,7 @@ curated layer (.rivet/context/) — for the capture layer (learning log), use
 
 1. Run `rivet context list` to see all context documents.
 
-2. Run `rivet context lint` — address `missing-owner`, `stale-review`,
+2. Run `rivet context refresh` to bring the generated Structure sections up to date, then `rivet context lint` — address `missing-owner`, `stale-review`,
    `stale-related-path`, `stale-reference` findings.
 
 3. For each document, read it and check for:
@@ -23,7 +23,7 @@ curated layer (.rivet/context/) — for the capture layer (learning log), use
    - Remove obvious information that anyone could see from reading the code — only keep non-obvious insights
 
    **Staleness:**
-   - Use `recon.grep` to verify key modules/functions mentioned still exist
+   - Search the code to verify key modules/functions mentioned still exist
    - If a module was renamed or removed, update or remove the reference
    - If a gotcha was fixed, remove it
 

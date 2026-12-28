@@ -9,14 +9,15 @@ import (
 	"sync"
 )
 
-// MCP is bidirectional: while handling a tool call, the server can send the
-// client a request of its own — elicitation/create, to ask the person a
-// question — and wait for the answer before replying. This file is that
-// half of the transport: version negotiation, what the client said it can do,
-// and the server-to-client round trip over the same stdio stream.
+// Up to 2025-11-25 MCP is bidirectional: while handling a tool call, the server
+// can send the client a request of its own — elicitation/create, to ask the
+// person a question — and wait for the answer before replying. This file is
+// that half of the transport: version negotiation, what the client said it can
+// do, and the server-to-client round trip over the same stdio stream. The
+// 2026-07-28 revision replaced all of it; see modern.go.
 
-// supportedProtocolVersions are the MCP revisions this server speaks, newest
-// first. Elicitation exists from 2025-06-18 on.
+// supportedProtocolVersions are the revisions a client can negotiate through
+// initialize, newest first. Elicitation exists from 2025-06-18 on.
 var supportedProtocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", protocolVersion}
 
 // elicitationVersions are the negotiated versions in which a client may
@@ -42,16 +43,28 @@ func negotiateVersion(requested string) string {
 type initializeParams struct {
 	ProtocolVersion string `json:"protocolVersion"`
 	Capabilities    struct {
-		Elicitation *json.RawMessage `json:"elicitation,omitempty"`
+		Elicitation json.RawMessage `json:"elicitation,omitempty"`
 	} `json:"capabilities"`
-	ClientInfo struct {
-		Name    string `json:"name"`
-		Title   string `json:"title"`
-		Version string `json:"version"`
-	} `json:"clientInfo"`
+	ClientInfo clientInfo `json:"clientInfo"`
 }
 
-// clientState is what the client told us in initialize.
+type clientInfo struct {
+	Name    string `json:"name"`
+	Title   string `json:"title"`
+	Version string `json:"version"`
+}
+
+// displayName is what a person reading an approval record recognises: Codex
+// sends name "codex-mcp-client" and title "Codex".
+func (c clientInfo) displayName() string {
+	if c.Title != "" {
+		return c.Title
+	}
+	return c.Name
+}
+
+// clientState is what the client told us about itself: in initialize, or in
+// each request's _meta from 2026-07-28 on.
 type clientState struct {
 	version     string
 	elicitation bool

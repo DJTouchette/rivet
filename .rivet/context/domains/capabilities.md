@@ -1,21 +1,48 @@
 ---
 tags: [capabilities, registry, executor, safety, gating, tools]
 owner: djtouchette
-last_reviewed: 2026-07-24
+last_reviewed: 2026-12-28
 related_paths:
   - "internal/capabilities/**"
   - "internal/cli/project.go"
-  - "internal/config/config.go"
+  - "internal/config/**"
+  - "internal/policy/**"
 ---
 
 # Capabilities
 
-Source: `internal/capabilities/` (8 files)
+Source: `internal/capabilities/`
+
+<!-- rivet:structure -->
+## Structure
+
+_Generated from the code by `rivet context refresh`. Edits here are overwritten._
+
+- **Depends on:** no other domain
+- **Used by:** cli, mcp
+
+`internal/capabilities/`
+
+- `builtins.go`: `BuiltinGroups`, `BuiltinsFor`, `Builtins`
+- `executor.go`: `Result`, `InProcessRunner`, `Executor`, `NewExecutor`
+- `manifest.go`: `Manifest`, `ManifestCap`, `DefaultManifestPath`, `LoadManifest`, `LoadManifestOrNil`, `StarterManifest`, …
+- `registry.go`: `SafetyLevel`, `CapabilityKind`, `Param`, `Capability`, `Registry`, `NewRegistry`, …
+
+`internal/config/`
+
+- `config.go`: `Config`, `ContextConfig`, `IntentConfig`, `ToolsConfig`, `ProjectCLIConfig`, `PolicyDef`, …
+
+`internal/policy/`
+
+- `policy.go`: `Rule`, `Match`, `Violation`, `EnvLookup`, `Check`, `FormatViolations`, …
+<!-- /rivet:structure -->
 
 ## High-risk files
 
-- `internal/capabilities/builtins.go` — fan-in: 9, churn: 6, score: 1.00
-- `internal/capabilities/manifest.go` — fan-in: 9, churn: 1, score: 0.17
+- `internal/capabilities/builtins.go` — fan-in: 13, churn: 11, score: 0.54
+- `internal/capabilities/executor.go` — fan-in: 13, churn: 3, score: 0.15
+- `internal/capabilities/manifest.go` — fan-in: 13, churn: 3, score: 0.15
+- `internal/capabilities/registry.go` — fan-in: 13, churn: 2, score: 0.10
 
 ## Overview
 
@@ -37,23 +64,31 @@ in `.rivet/config.yaml`. Later sources `Override` earlier ones by name.
 
 - `SafetyLevelDangerous` capabilities return `ErrDangerousNoApprove` unless
   `approved` is true. Approval comes from `buildArgsFromParams` in the MCP layer
-  or `--approve` on the CLI. Policy rules are checked *before* execution, in the
-  MCP server, not in the executor — a capability run from the CLI does not go
-  through policy.
-- Manifest and config capability errors warn on stderr and skip the offending
-  entry rather than failing startup. A typo'd capability silently doesn't exist.
+  or `--approve` on the CLI. Policy rules are checked *before* execution by the
+  two callers — the MCP server and `rivet project run` — not in the executor, so
+  a new caller of `RunCapability` has to check policy itself. `rivet run` is a
+  raw passthrough and applies neither safety nor policy.
+- Config capability errors warn on stderr and skip the offending entry rather
+  than failing startup, so a typo'd capability is missing, not broken.
+- **The manifest is more lenient, and not in a safe direction.** A missing or
+  misspelled `safety:` in `.rivet/capabilities.yaml` becomes `safe` with no
+  warning (`ToCapabilities`), and a manifest that doesn't parse is ignored
+  without one (`LoadManifestOrNil`). Only discovery defaults to `dangerous`; see
+  [[projectcli]].
+- `requires_approval` is parsed from config and copied onto the capability, but
+  nothing reads it. Use `safety: dangerous` to force approval.
 
 ## Gotchas
 
 - **Built-ins are gated on config.** `buildRegistry` calls
   `BuiltinsFor(builtinGroupsFor(cfg))`, which filters by name prefix. A bare
-  project registers 16 tools (12 `recon.*` + 4 `witness.*`); the 12 `schema.*`
+  project registers 4 tools (`witness.*`); the 12 `schema.*`
   and 6 `vaulty.*` only appear when in use. The reason is context economy —
   every tool definition costs window in *every* session, so dead Postgres tools
   in a project with no database are pure overhead. `Builtins()` still returns
   the unfiltered set and is the source of truth for tests.
-- `recon.*` and `witness.*` are structurally ungated — `BuiltinGroups` has no
-  field for them. They need no configuration and are the core of the product.
+- `witness.*` is structurally ungated — `BuiltinGroups` has no field for it.
+  It needs no configuration.
 - **`tools:` in config is tri-state.** `*bool` where nil = auto-detect (the
   default), true = force on, false = force off. The force-on case matters for
   bootstrapping a first vault, since `vaulty init` is interactive and must run
@@ -62,9 +97,9 @@ in `.rivet/config.yaml`. Later sources `Override` earlier ones by name.
   has **no** `Schema` field. The `schema:` section of the same YAML file is read
   separately by `internal/schema/config.Load()`. Looking for schema settings on
   the main config struct and concluding they don't exist is an easy wrong turn.
-- `buildRegistry` is shared by `serve`, `inspect`, `policy` and `sync`, so
+- `buildRegistry` is shared by `serve`, `inspect`, `policy`, `sync` and `project`, so
   gating affects all of them. That's intended: `rivet inspect capabilities`
   should report what Claude actually gets, not a superset.
-- Dispatch is keyed on `Command[0]`, so a capability named `recon.anything` with
-  `Command: ["recon", ...]` routes in-process automatically. See
+- Dispatch is keyed on `Command[0]`, so a capability named `witness.anything` with
+  `Command: ["witness", ...]` routes in-process automatically. See
   [[tool-embedding]].

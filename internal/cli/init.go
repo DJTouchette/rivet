@@ -72,7 +72,7 @@ func printInitNextSteps(providers []provider.Provider) {
 	}
 	fmt.Println("  rivet context scaffold   Generate starter context docs from your codebase")
 	if claude {
-		fmt.Println("  /rivet-fill-context      Run in Claude Code to fill out context docs using recon")
+		fmt.Println("  /rivet-fill-context      Run in Claude Code to fill out context docs from the code")
 	}
 	fmt.Println("  rivet update             Add any missing Rivet files without overwriting config.yaml")
 	fmt.Printf("  rivet sync               Update %s with rivet capabilities\n", instructionFileList(providers))

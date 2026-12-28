@@ -47,6 +47,8 @@ recommended and linted alongside context docs.`,
 		newContextShowCmd(),
 		newContextRecommendCmd(),
 		newContextScaffoldCmd(),
+		newContextRefreshCmd(),
+		newContextMapCmd(),
 		newContextLintCmd(),
 		newContextIndexCmd(),
 	)
@@ -386,6 +388,11 @@ Intent docs (.rivet/intent/) — see 'rivet intent check --help' for the full li
   missing-rationale, missing-ratification, stale-ratification,
   open-proposal (an agent-drafted rule change awaiting a person), ...
 
+Structure rules hold a domain doc's generated Structure section to the code:
+stale-structure and broken-structure are errors, missing-structure and
+uncovered-directory (code no domain or module doc covers) are warnings. They
+start once any domain doc has the section — see 'rivet context refresh'.
+
 Wiki docs are free-form and often imported, so only the universal rules apply.
 Code-extracted docs are exempt from frontmatter rules — a rivet:context comment
 has nowhere to put an owner.
@@ -421,6 +428,7 @@ with --strict.`,
 			}
 
 			result := rivetctx.Lint(docs, ".")
+			result.Warnings = append(result.Warnings, rivetctx.CheckStructure(docs, codeIndex(false))...)
 			if len(intents) > 0 {
 				coverage := rivetctx.CheckIntentInTree(intents, ".", intentScanOptions())
 				result.Warnings = append(result.Warnings, coverage.Warnings...)

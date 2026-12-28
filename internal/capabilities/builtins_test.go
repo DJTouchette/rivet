@@ -46,12 +46,14 @@ func TestBuiltinsForGating(t *testing.T) {
 				t.Errorf("vaulty.* count = %d, want %d", n, tt.wantVaulty)
 			}
 
-			// recon and witness need no configuration — they are the product,
-			// and must survive every combination of gates.
-			for _, prefix := range []string{"recon.", "witness."} {
-				if n, want := countPrefix(got, prefix), countPrefix(full, prefix); n != want {
-					t.Errorf("%s* count = %d, want %d (must never be gated)", prefix, n, want)
-				}
+			// witness needs no configuration and must survive every
+			// combination of gates.
+			if n, want := countPrefix(got, "witness."), countPrefix(full, "witness."); n != want || n == 0 {
+				t.Errorf("witness.* count = %d, want %d (must never be gated)", n, want)
+			}
+			// Code search is the agent's own job, not rivet's.
+			if n := countPrefix(got, "recon."); n != 0 {
+				t.Errorf("recon.* count = %d, want 0", n)
 			}
 		})
 	}
@@ -68,7 +70,6 @@ func TestBuiltinsForNamedTools(t *testing.T) {
 		{"schema tool absent when not configured", BuiltinGroups{}, "schema.tables", false},
 		{"vaulty tool present when configured", BuiltinGroups{Vaulty: true}, "vaulty.list", true},
 		{"vaulty tool absent when not configured", BuiltinGroups{}, "vaulty.list", false},
-		{"recon always present", BuiltinGroups{}, "recon.search", true},
 		{"witness always present", BuiltinGroups{}, "witness.select", true},
 	}
 

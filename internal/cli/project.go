@@ -12,7 +12,6 @@ import (
 	"github.com/djtouchette/rivet/internal/config"
 	"github.com/djtouchette/rivet/internal/policy"
 	"github.com/djtouchette/rivet/internal/projectcli"
-	"github.com/djtouchette/rivet/internal/recon"
 	"github.com/djtouchette/rivet/internal/schema"
 	schemaconfig "github.com/djtouchette/rivet/internal/schema/config"
 	"github.com/djtouchette/rivet/internal/vaulty"
@@ -527,7 +526,6 @@ Examples:
 func newExecutor(reg *capabilities.Registry) *capabilities.Executor {
 	exec := capabilities.NewExecutor(reg)
 	exec.RegisterInProcess("vaulty", vaulty.Run)
-	exec.RegisterInProcess("recon", recon.Run)
 	exec.RegisterInProcess("witness", witness.Run)
 	exec.RegisterInProcess("schema", schema.Run)
 	return exec

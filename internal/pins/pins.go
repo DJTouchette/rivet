@@ -1,5 +1,5 @@
 // Package pins defines the protocol by which sibling tools (rally, witness,
-// recon, ...) contribute "pinned to chat" items that rivet exposes as MCP
+// ...) contribute "pinned to chat" items that rivet exposes as MCP
 // resources. Pinning means an item is part of the user's active working
 // context and should be auto-injected into agent conversations until unpinned.
 package pins

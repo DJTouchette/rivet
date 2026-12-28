@@ -9,9 +9,7 @@ import (
 )
 
 // collectCacheDirs walks a command tree and records the current value of every
-// "cache-dir" flag it finds, keyed by command path. Both flag sets are checked
-// because recon declares the flag persistently on its root while witness
-// declares it per-subcommand.
+// "cache-dir" flag it finds, keyed by command path.
 func collectCacheDirs(cmd *cobra.Command, prefix string, out map[string]string) {
 	path := strings.TrimSpace(prefix + " " + cmd.Name())
 	if f := cmd.PersistentFlags().Lookup("cache-dir"); f != nil {
@@ -25,41 +23,24 @@ func collectCacheDirs(cmd *cobra.Command, prefix string, out map[string]string) 
 	}
 }
 
-// The `rivet recon` / `rivet witness` CLI subtrees must read and write the same
-// index as the MCP adapters in internal/recon and internal/witness, which inject
-// --cache-dir .rivet/recon. Left alone, the embedded commands default to
-// <root>/.recon/, so `rivet recon search foo` builds a second, divergent index
-// that `rivet serve` never reads: the scan cost is paid twice and the two caches
-// answer the same question differently as they age apart.
-func TestReconAndWitnessCLIUseRivetCacheDir(t *testing.T) {
-	tests := []struct {
-		name string
-		cmd  *cobra.Command
-	}{
-		{"recon", newReconCmd()},
-		{"witness", newWitnessCmd()},
-	}
-
+// The `rivet witness` CLI must read and write the same index as the MCP adapter
+// in internal/witness, which injects --cache-dir .rivet/recon. Left alone, the
+// embedded command defaults to <root>/.recon/ and builds a second, divergent
+// index that `rivet serve` never reads.
+func TestWitnessCLIUsesRivetCacheDir(t *testing.T) {
 	want := recon.CacheDir()
+	found := map[string]string{}
+	collectCacheDirs(newWitnessCmd(), "", found)
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			found := map[string]string{}
-			collectCacheDirs(tt.cmd, "", found)
-
-			// A zero count means the upstream tool renamed or dropped the flag,
-			// which would silently disable the injection — that's a failure, not
-			// a pass.
-			if len(found) == 0 {
-				t.Fatalf("no cache-dir flag found in the %s command tree", tt.name)
-			}
-
-			for path, got := range found {
-				if got != want {
-					t.Errorf("%s: cache-dir = %q, want %q", path, got, want)
-				}
-			}
-		})
+	// A zero count means the upstream tool renamed or dropped the flag, which
+	// would silently disable the injection — that's a failure, not a pass.
+	if len(found) == 0 {
+		t.Fatal("no cache-dir flag found in the witness command tree")
+	}
+	for path, got := range found {
+		if got != want {
+			t.Errorf("%s: cache-dir = %q, want %q", path, got, want)
+		}
 	}
 }
 
@@ -75,11 +56,6 @@ func TestCacheDirOverrideStillWins(t *testing.T) {
 		flags func() *cobra.Command
 		args  []string
 	}{
-		{
-			name:  "recon root persistent flag",
-			flags: newReconCmd,
-			args:  []string{"--cache-dir", custom, "overview"},
-		},
 		{
 			name:  "witness select subcommand flag",
 			flags: newWitnessCmd,

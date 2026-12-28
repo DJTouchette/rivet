@@ -170,17 +170,20 @@ func lintDoc(doc *Document, projectRoot string, knownNames map[string]int) []Lin
 		}
 	}
 
-	// Rules below apply to every kind.
+	// Rules below apply to every kind. They judge what people wrote; the
+	// generated structure section is checked against the code instead, by
+	// CheckStructure.
+	prose := doc.Prose()
 
 	// Rule: placeholder-section — unfilled HTML comment placeholders.
-	placeholders := countPlaceholders(doc.Body)
+	placeholders := countPlaceholders(prose)
 	if placeholders > 0 {
 		add(SeverityWarning, "placeholder-section",
 			fmt.Sprintf("%d unfilled placeholder section(s) — replace <!-- ... --> comments with real content", placeholders))
 	}
 
 	// Rule: empty-body — body has no meaningful content.
-	stripped := stripHeadingsAndPlaceholders(doc.Body)
+	stripped := stripHeadingsAndPlaceholders(prose)
 	if strings.TrimSpace(stripped) == "" {
 		add(SeverityError, "empty-body", "document has no content beyond headings")
 	}
@@ -218,7 +221,7 @@ func lintDoc(doc *Document, projectRoot string, knownNames map[string]int) []Lin
 	}
 
 	// Rule: stale-reference — backtick-quoted paths in body that don't exist.
-	staleRefs := findStaleReferences(doc.Body, projectRoot)
+	staleRefs := findStaleReferences(prose, projectRoot)
 	for _, ref := range staleRefs {
 		add(SeverityWarning, "stale-reference",
 			fmt.Sprintf("referenced path `%s` not found on disk", ref))

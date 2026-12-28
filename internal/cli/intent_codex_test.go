@@ -34,8 +34,8 @@ import (
 //   - with every approval bypassed, the call reaches rivet and rivet asks the
 //     person — and Codex, having no person to ask, declines. Nothing changes.
 //
-// The interactive path (Codex's TUI renders rivet's form; the person types the
-// rule ID; the rule is applied) needs a terminal and is not automated here.
+// The interactive path (Codex's TUI renders rivet's form; the person answers
+// yes; the rule is applied) needs a terminal and is not automated here.
 //
 // Skipped when codex is not on PATH.
 

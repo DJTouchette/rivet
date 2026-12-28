@@ -221,8 +221,8 @@ func (r *Result) checkContextFiles() {
 // "available" for six tools Claude could not see. What matters is whether the
 // tools are there, and if not, what to do about it.
 func (r *Result) checkToolGroups(groups capabilities.BuiltinGroups) {
-	// recon.* and witness.* need no configuration and are never gated, so
-	// there's nothing here that could go wrong for them.
+	// witness.* needs no configuration and is never gated, so there's nothing
+	// here that could go wrong for it.
 	if groups.Schema {
 		status, msg := schemaSourcesStatus()
 		r.add("schema tools", status, msg)

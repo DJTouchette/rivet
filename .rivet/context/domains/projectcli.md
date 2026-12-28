@@ -1,14 +1,31 @@
 ---
 tags: [projectcli, discover, scaffold, elixir, manifest, capabilities, registration, safety, subcommand]
 owner: djtouchette
-last_reviewed: 2026-07-24
+last_reviewed: 2026-12-28
 related_paths:
   - "internal/projectcli/**"
 ---
 
 # Projectcli
 
-Source: `internal/projectcli/` (6 files)
+Source: `internal/projectcli/`
+
+<!-- rivet:structure -->
+## Structure
+
+_Generated from the code by `rivet context refresh`. Edits here are overwritten._
+
+- **Depends on:** no other domain
+- **Used by:** cli
+
+`internal/projectcli/`
+
+- `discover.go`: `DiscoveredCapability`, `DiscoverResult`, `DefaultDiscoverArgs`, `NormalizeDiscoverArgs`, `RunDiscover`
+- `manifest_merge.go`: `MergeStatus`, `CapMerge`, `MergeResult`, `MergeManifest`
+- `register.go`: `Target`, `ResolveTarget`, `StripBinaryPrefix`
+- `scaffold.go`: `ScaffoldResult`, `Scaffold`
+- `scaffold_elixir.go`: `ScaffoldElixir`
+<!-- /rivet:structure -->
 
 ## Overview
 
@@ -31,9 +48,11 @@ see [[capabilities]] and [[tool-embedding]].
 ## Key modules
 
 - `internal/projectcli/discover.go` — `RunDiscover`, the protocol client
+- `internal/projectcli/register.go` — `ResolveTarget`, `StripBinaryPrefix`
+- `internal/projectcli/manifest_merge.go` — `MergeManifest`, the comment-preserving merge
 - `internal/projectcli/scaffold.go` — Go scaffold templates + `Scaffold`
 - `internal/projectcli/scaffold_elixir.go` — Mix task templates + `ScaffoldElixir`
-- `internal/cli/project.go` — `initGoCLI`, `initElixirCLI`, `detectProjectLanguage`, the register-cli merge
+- `internal/cli/project.go` — `initGoCLI`, `initElixirCLI`, `detectProjectLanguage`, the `register-cli` command
 - `internal/capabilities/manifest.go` — `ToCapabilities`, `StarterManifest`, `StarterManifestElixir`
 
 ## Failure modes
@@ -109,12 +128,9 @@ see [[capabilities]] and [[tool-embedding]].
 - The scaffolded Go module is a **separate module** with its own pinned
   toolchain (`go 1.23`, cobra v1.9.1) — it is not built by rivet's `go build`
   and does not share rivet's dependency versions. See [[stack]].
-- `DiscoverCapabilities` is dead. Its comment claims register-cli uses it "when
-  the binary hasn't been built yet"; register-cli only ever calls `RunDiscover`.
-  Don't edit it expecting an effect. Its Elixir twin was deleted for being a
-  third hardcoded copy of the same capability list — after the discover-task
-  template and `StarterManifestElixir` — which is exactly where safety levels
-  drift apart unnoticed.
+- The scaffold's capability list exists twice per language: in the discover
+  template and in the starter manifest. Change both, or their safety levels
+  drift apart. A third copy was deleted for exactly that reason.
 - `init-cli` refuses to run without `.rivet/`; `register-cli` has no such check.
   That used to mean it wrote to the user's global config; `LoadProject` now keeps
   writes inside the project regardless, so the missing check is harmless. See

@@ -113,7 +113,7 @@ func Recommend(docs []*Document, query string, maxResults int, opts ...Option) [
 		}
 
 		// Signal 4: Body keyword match, scored per section (see scoreSectionMatch)
-		bodyScore, bodySignal := scoreSectionMatch(doc.Body, tokens, idf)
+		bodyScore, bodySignal := scoreSectionMatch(doc.Prose(), tokens, idf)
 		if bodyScore > 0 {
 			score += bodyScore
 			signals = append(signals, bodySignal)
@@ -613,7 +613,7 @@ func tokenIDF(docs []*Document, tokens []string) map[string]float64 {
 
 	bodies := make([]string, 0, len(docs))
 	for _, d := range docs {
-		bodies = append(bodies, strings.ToLower(d.Body))
+		bodies = append(bodies, strings.ToLower(d.Prose()))
 	}
 
 	idf := make(map[string]float64, len(tokens))

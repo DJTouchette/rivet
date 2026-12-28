@@ -90,9 +90,9 @@ func (d *Document) EmbeddingText() string {
 		b.WriteString("\n")
 		b.WriteString(strings.Join(d.Tags, " "))
 	}
-	if d.Body != "" {
+	if body := d.Prose(); body != "" {
 		b.WriteString("\n")
-		b.WriteString(d.Body)
+		b.WriteString(body)
 	}
 	return b.String()
 }

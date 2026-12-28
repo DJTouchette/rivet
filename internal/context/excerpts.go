@@ -74,7 +74,7 @@ func attachExcerpts(recs []Recommendation, tokens []string, idf map[string]float
 		if r.Document == nil {
 			continue
 		}
-		for _, p := range DocPassages(r.Document.Body) {
+		for _, p := range DocPassages(r.Document.Prose()) {
 			refs = append(refs, passageRef{rec: i, p: p, text: strings.ToLower(p.Section.PathString() + "\n" + p.Text)})
 		}
 	}

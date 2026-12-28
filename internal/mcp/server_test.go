@@ -135,6 +135,9 @@ func TestInitialize(t *testing.T) {
 	if result.ServerInfo.Version != "test" {
 		t.Errorf("expected version 'test', got %q", result.ServerInfo.Version)
 	}
+	if !strings.Contains(result.Instructions, "rivet.intent") {
+		t.Errorf("instructions don't point at the business rules: %q", result.Instructions)
+	}
 	if result.Capabilities.Tools == nil {
 		t.Error("expected tools capability")
 	}
@@ -170,11 +173,11 @@ func TestToolsList(t *testing.T) {
 	var result toolsListResult
 	unmarshalResult(t, resp, &result)
 
-	// 9 rivet tools (context-list/show/recommend, runbook, learn, runbook-draft,
+	// 10 rivet tools (map, context-list/show/recommend, runbook, learn, runbook-draft,
 	// intent, intent-propose, intent-approve) + 2 rally pin tools + 2 registry
-	// capabilities = 13
-	if len(result.Tools) != 13 {
-		t.Fatalf("expected 13 tools, got %d", len(result.Tools))
+	// capabilities = 14
+	if len(result.Tools) != 14 {
+		t.Fatalf("expected 14 tools, got %d", len(result.Tools))
 	}
 
 	byName := map[string]Tool{}
@@ -186,9 +189,9 @@ func TestToolsList(t *testing.T) {
 
 	// Built-in rivet tools come first, in declaration order.
 	wantOrder := []string{
-		"rivet.context-list", "rivet.context-show", "rivet.context-recommend",
-		"rivet.runbook", "rivet.learn", "rivet.runbook-draft",
 		"rivet.intent", "rivet.intent-propose", "rivet.intent-approve",
+		"rivet.map", "rivet.context-list", "rivet.context-show", "rivet.context-recommend",
+		"rivet.runbook", "rivet.learn", "rivet.runbook-draft",
 		"rally.pin", "rally.unpin",
 		// Registry capabilities follow (sorted by name).
 		"danger-cmd", "echo-test",
@@ -582,7 +585,10 @@ func TestResourcesReadNotFound(t *testing.T) {
 	resp := call(t, s, `{"jsonrpc":"2.0","id":8,"method":"resources/read","params":{"uri":"rivet://context/domains/nonexistent"}}`)
 
 	if resp.Error == nil {
-		t.Error("expected error for nonexistent resource")
+		t.Fatal("expected error for nonexistent resource")
+	}
+	if resp.Error.Code != -32002 {
+		t.Errorf("handshake-era clients expect -32002 for a missing resource, got %d", resp.Error.Code)
 	}
 }
 
@@ -637,143 +643,19 @@ func TestToolsCallBlockedByPolicy(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Learn nudge
+// rivet.learn handler
 // ---------------------------------------------------------------------------
 
-func newServerWithRecon(t *testing.T) *Server {
+func newLearnServer(t *testing.T) *Server {
 	t.Helper()
 	reg := capabilities.NewRegistry()
-	reg.Register(capabilities.Capability{
-		Name:        "recon.search",
-		Kind:        capabilities.KindTool,
-		Description: "Search",
-		Command:     []string{"echo", "search results"},
-		Output:      "json",
-		Safety:      capabilities.SafetyLevelSafe,
-	})
-	reg.Register(capabilities.Capability{
-		Name:        "recon.grep",
-		Kind:        capabilities.KindTool,
-		Description: "Grep",
-		Command:     []string{"echo", "grep results"},
-		Output:      "json",
-		Safety:      capabilities.SafetyLevelSafe,
-	})
-	reg.Register(capabilities.Capability{
-		Name:        "recon.related",
-		Kind:        capabilities.KindTool,
-		Description: "Related",
-		Command:     []string{"echo", "related results"},
-		Output:      "json",
-		Safety:      capabilities.SafetyLevelSafe,
-	})
-	exec := capabilities.NewExecutor(reg)
-	s := NewServer(reg, exec, nil, nil, nil, "test", true)
+	s := NewServer(reg, capabilities.NewExecutor(reg), nil, nil, nil, "test", true)
 	s.SetLearningsDir(t.TempDir())
 	return s
 }
 
-func TestContextFirstNudge(t *testing.T) {
-	s := newServerWithRecon(t)
-
-	// First recon call — no nudge yet.
-	call(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"recon.search","arguments":{"args":["foo"]}}}`)
-
-	// Second recon call without context-show — should get context-first nudge.
-	resp := call(t, s, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"recon.grep","arguments":{"args":["bar"]}}}`)
-
-	var result ToolCallResult
-	unmarshalResult(t, resp, &result)
-
-	if !strings.Contains(result.Content[0].Text, "context docs first") {
-		t.Error("should nudge to check context docs first")
-	}
-}
-
-func TestContextFirstNudgeSuppressedAfterContextShow(t *testing.T) {
-	s := newServerWithRecon(t)
-
-	// Call context-show first.
-	call(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rivet.context-show","arguments":{"name":"billing"}}}`)
-
-	// Recon call after context-show — no context-first nudge.
-	resp := call(t, s, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"recon.search","arguments":{"args":["foo"]}}}`)
-
-	var result ToolCallResult
-	unmarshalResult(t, resp, &result)
-
-	if strings.Contains(result.Content[0].Text, "context docs first") {
-		t.Error("context-first nudge should NOT appear after context-show")
-	}
-}
-
-func TestLearnNudgeNotShownBeforeThreshold(t *testing.T) {
-	s := newServerWithRecon(t)
-	s.contextShown = true // simulate proper flow
-
-	// 2 recon calls — below threshold of 3.
-	call(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"recon.search","arguments":{"args":["foo"]}}}`)
-	resp := call(t, s, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"recon.grep","arguments":{"args":["bar"]}}}`)
-
-	var result ToolCallResult
-	unmarshalResult(t, resp, &result)
-
-	if strings.Contains(result.Content[0].Text, "[rivet]") {
-		t.Error("nudge should NOT appear before threshold")
-	}
-}
-
-func TestLearnNudgeShownAtThreshold(t *testing.T) {
-	s := newServerWithRecon(t)
-	s.contextShown = true // simulate proper flow
-
-	// 5 recon calls — at threshold.
-	call(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"recon.search","arguments":{"args":["foo"]}}}`)
-	call(t, s, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"recon.grep","arguments":{"args":["bar"]}}}`)
-	call(t, s, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"recon.related","arguments":{"args":["baz"]}}}`)
-	call(t, s, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"recon.search","arguments":{"args":["qux"]}}}`)
-	resp := call(t, s, `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"recon.grep","arguments":{"args":["quux"]}}}`)
-
-	var result ToolCallResult
-	unmarshalResult(t, resp, &result)
-
-	if !strings.Contains(result.Content[0].Text, "[rivet]") {
-		t.Error("nudge should appear at threshold")
-	}
-	if !strings.Contains(result.Content[0].Text, "rivet.learn") {
-		t.Error("nudge should tell the agent to call rivet.learn")
-	}
-}
-
-func TestLearnNudgeResetsAfterLearn(t *testing.T) {
-	s := newServerWithRecon(t)
-	s.contextShown = true // simulate proper flow
-
-	// 5 recon calls to trigger nudge.
-	for i := 0; i < 5; i++ {
-		call(t, s, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"recon.search","arguments":{"args":["foo"]}}}`, i+1))
-	}
-
-	// Now call rivet.learn — should reset counter.
-	call(t, s, `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"rivet.learn","arguments":{"title":"Test Finding","observation":"a non-obvious finding"}}}`)
-
-	// Next recon call should NOT have nudge (counter reset to 0, now at 1).
-	resp := call(t, s, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"recon.search","arguments":{"args":["foo"]}}}`)
-
-	var result ToolCallResult
-	unmarshalResult(t, resp, &result)
-
-	if strings.Contains(result.Content[0].Text, "[rivet]") {
-		t.Error("nudge should NOT appear after rivet.learn reset")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// rivet.learn handler
-// ---------------------------------------------------------------------------
-
 func TestLearnWritesLearningFile(t *testing.T) {
-	s := newServerWithRecon(t)
+	s := newLearnServer(t)
 
 	resp := call(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rivet.learn","arguments":{"title":"Retry Split","observation":"scheduler and adapter are separate","related_paths":["services/scheduler/**"]}}}`)
 
@@ -803,7 +685,7 @@ func TestLearnWritesLearningFile(t *testing.T) {
 }
 
 func TestLearnRequiresTitleAndObservation(t *testing.T) {
-	s := newServerWithRecon(t)
+	s := newLearnServer(t)
 
 	resp := call(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rivet.learn","arguments":{"observation":"missing title"}}}`)
 	var result ToolCallResult
@@ -820,7 +702,7 @@ func TestLearnRequiresTitleAndObservation(t *testing.T) {
 }
 
 func TestLearnRejectsUnknownSuggestedDoc(t *testing.T) {
-	s := newServerWithRecon(t)
+	s := newLearnServer(t)
 
 	resp := call(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rivet.learn","arguments":{"title":"t","observation":"o","suggested_doc":"not-a-real-doc"}}}`)
 	var result ToolCallResult

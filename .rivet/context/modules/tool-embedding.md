@@ -67,7 +67,7 @@ at all.
 ## Failure modes
 
 - The Witness adapter preserves test-runner exit codes via the exported
-  `embedded.TestsFailed` error (available since v0.5.0; current pin v0.6.0).
+  `embedded.TestsFailed` error (available since v0.5.0; current pin v0.7.0).
   Its regression test verifies exit 17. Other Witness errors return 1 with an explanation.
   Older installed Rivet builds may still flatten these codes; changing source
   does not update a running binary. Recon and Vaulty adapters still flatten
@@ -90,7 +90,7 @@ at all.
 
 ## Current Witness pin
 
-Rivet embeds Witness v0.6.0. Structured `select --format plan` output carries
+Rivet embeds Witness v0.7.0. Structured `select --format plan` output carries
 argv/cwd, status, coverage and diagnostics; it is available through CLI and MCP.
 Local Cargo patches widen to every discovered Cargo suite, including workspace
 and package commands, so execution can repeat packages. Unsupported overrides,
@@ -98,6 +98,15 @@ excluded targets, compound JS wrappers and external MSBuild imports remain
 incomplete/unknown and refuse runnable output. Planning does not launch a runner
 or package manager. Explicit suite mappings cover conventions outside static
 discovery; ambient Cargo configuration and external graphs remain outside it.
+
+C# plans can narrow `dotnet test` to the affected classes with
+`--filter "FullyQualifiedName~A|FullyQualifiedName~B"`. Those plans report
+`coverage: selection` rather than `suites`; `selection` means some tests in an
+affected project were deliberately left out. When narrowing isn't safe the whole
+project runs and the command's `reason` says why. Rivet passes the plan through
+without reading `coverage`, so new values need no code here. The `|` is quoted in
+`witness.run` output; `internal/witness/dotnet_filter_test.go` runs the line
+through `sh` to prove it.
 
 ## Gotchas
 

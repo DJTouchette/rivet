@@ -8,14 +8,15 @@ triggers:
   - added context docs but recommend ignores them
 severity: low
 owner: rivet
-last_tested: 2026-06-07
+last_tested: 2026-12-28
 ---
 
 # Re-index embeddings after docs change
 
-Semantic recommend reads precomputed vectors from `.rivet/embeddings/`. New or
-edited context/wiki/runbook docs aren't matched semantically until they're
-embedded.
+Semantic recommend reads precomputed vectors from `.rivet/embeddings/`. It also covers
+intent rules. New or edited docs are still matched while the embedder is
+running, but each `rivet context recommend` run embeds them again until they are
+indexed.
 
 ## Steps
 
@@ -25,17 +26,26 @@ embedded.
    ```bash
    rivet context index
    ```
-3. Commit the updated `.rivet/embeddings/` (deterministic; minimal diff).
+3. Commit the updated `.rivet/embeddings/`. It is deterministic, but one new
+   chunk renumbers the entries after it, so expect a large `manifest.json` diff.
 
 ## Verification
 
 ```bash
+rivet context index                # again: "0 new/changed chunks"
+rivet doctor | grep semantic       # OK, cached vectors match your model
 rivet context recommend "<a topic from a doc you just added>"
 # the new doc should appear with a semantic-match signal
 ```
 
+The signal alone doesn't prove the index was used, because missing vectors are
+embedded on the fly. The first two commands do.
+
 ## Notes
 
-Switching embedding models invalidates the cache automatically (it's keyed by
-model). A missing model at index time just leaves those vectors unset — rivet
-warns rather than failing.
+- Switching embedding models invalidates the cache (it's keyed by model). Only
+  `rivet doctor` reports the mismatch; re-index after switching.
+- With no usable embedder, `rivet context index` exits 1 and writes nothing.
+  `rivet context recommend` warns and falls back to lexical matching.
+- Vectors for text that no longer exists are kept. To drop them, delete
+  `.rivet/embeddings/` and index again.

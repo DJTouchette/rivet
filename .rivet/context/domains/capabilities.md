@@ -1,7 +1,7 @@
 ---
 tags: [capabilities, registry, executor, safety, gating, tools]
 owner: djtouchette
-last_reviewed: 2026-07-24
+last_reviewed: 2026-12-28
 related_paths:
   - "internal/capabilities/**"
   - "internal/cli/project.go"
@@ -39,8 +39,10 @@ _Generated from the code by `rivet context refresh`. Edits here are overwritten.
 
 ## High-risk files
 
-- `internal/capabilities/builtins.go` — fan-in: 9, churn: 6, score: 1.00
-- `internal/capabilities/manifest.go` — fan-in: 9, churn: 1, score: 0.17
+- `internal/capabilities/builtins.go` — fan-in: 13, churn: 11, score: 0.54
+- `internal/capabilities/executor.go` — fan-in: 13, churn: 3, score: 0.15
+- `internal/capabilities/manifest.go` — fan-in: 13, churn: 3, score: 0.15
+- `internal/capabilities/registry.go` — fan-in: 13, churn: 2, score: 0.10
 
 ## Overview
 
@@ -62,11 +64,19 @@ in `.rivet/config.yaml`. Later sources `Override` earlier ones by name.
 
 - `SafetyLevelDangerous` capabilities return `ErrDangerousNoApprove` unless
   `approved` is true. Approval comes from `buildArgsFromParams` in the MCP layer
-  or `--approve` on the CLI. Policy rules are checked *before* execution, in the
-  MCP server, not in the executor — a capability run from the CLI does not go
-  through policy.
-- Manifest and config capability errors warn on stderr and skip the offending
-  entry rather than failing startup. A typo'd capability silently doesn't exist.
+  or `--approve` on the CLI. Policy rules are checked *before* execution by the
+  two callers — the MCP server and `rivet project run` — not in the executor, so
+  a new caller of `RunCapability` has to check policy itself. `rivet run` is a
+  raw passthrough and applies neither safety nor policy.
+- Config capability errors warn on stderr and skip the offending entry rather
+  than failing startup, so a typo'd capability is missing, not broken.
+- **The manifest is more lenient, and not in a safe direction.** A missing or
+  misspelled `safety:` in `.rivet/capabilities.yaml` becomes `safe` with no
+  warning (`ToCapabilities`), and a manifest that doesn't parse is ignored
+  without one (`LoadManifestOrNil`). Only discovery defaults to `dangerous`; see
+  [[projectcli]].
+- `requires_approval` is parsed from config and copied onto the capability, but
+  nothing reads it. Use `safety: dangerous` to force approval.
 
 ## Gotchas
 
@@ -87,7 +97,7 @@ in `.rivet/config.yaml`. Later sources `Override` earlier ones by name.
   has **no** `Schema` field. The `schema:` section of the same YAML file is read
   separately by `internal/schema/config.Load()`. Looking for schema settings on
   the main config struct and concluding they don't exist is an easy wrong turn.
-- `buildRegistry` is shared by `serve`, `inspect`, `policy` and `sync`, so
+- `buildRegistry` is shared by `serve`, `inspect`, `policy`, `sync` and `project`, so
   gating affects all of them. That's intended: `rivet inspect capabilities`
   should report what Claude actually gets, not a superset.
 - Dispatch is keyed on `Command[0]`, so a capability named `witness.anything` with

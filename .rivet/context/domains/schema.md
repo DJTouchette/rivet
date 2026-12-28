@@ -1,7 +1,7 @@
 ---
 tags: [schema, database, snapshot, catalog, migrations, postgres, mssql, indexes, queries, staleness, drivers, roots, ordering]
 owner: djtouchette
-last_reviewed: 2026-07-24
+last_reviewed: 2026-12-28
 related_paths:
   - "internal/schema/**"
 ---
@@ -73,9 +73,9 @@ _Generated from the code by `rivet context refresh`. Edits here are overwritten.
 
 ## High-risk files
 
-- `internal/schema/types/types.go` — fan-in: 27, churn: 1, score: 0.50
-- `internal/schema/config/config.go` — fan-in: 8, churn: 1, score: 0.15
-- `internal/schema/catalog/catalog.go` — fan-in: 5, churn: 1, score: 0.09
+- `internal/schema/types/types.go` — fan-in: 29, churn: 4, score: 0.44
+- `internal/schema/config/config.go` — fan-in: 10, churn: 2, score: 0.08
+- `internal/schema/cache/cache.go` — fan-in: 4, churn: 4, score: 0.06
 
 ## Overview
 
@@ -92,7 +92,7 @@ extracted later.
 ## Key modules
 
 - `internal/schema/schema.go` — the rivet shim: `NewCommand` and the in-process `Run`
-- `internal/schema/cli/runtime.go` — `loadOrFetch`, `pullSnapshot`, the 30s per-call timeout
+- `internal/schema/cli/runtime.go` — `loadOrFetch`, `pullSnapshot`, the 30s capture timeout
 - `internal/schema/catalog/catalog.go` — the driver-neutral `Catalog` interface and `init()`-time registry
 - `internal/schema/cache/cache.go` — one JSON snapshot per database under `.rivet/schema/`
 - `internal/schema/migrations/migrations.go` — regex-based static schema reconstruction
@@ -109,10 +109,11 @@ extracted later.
   with them. Gaps persist into the snapshot file, so a cached read tomorrow sees
   the same hole instead of a zero.
 - `migrations.Parse` records a filename in `Unparsed` and continues when it
-  meets SQL it doesn't understand; only a filesystem read error aborts. A
+  meets SQL it doesn't understand. A read error stops only that root, unless no
+  root is readable. A
   half-parsed schema is reported as success with a count you have to look at.
-- Every catalog call is capped at 30s (`ctxTimeout`), so a forgotten VPN fails
-  rather than hangs.
+- A whole snapshot capture shares one 30s budget (`ctxTimeout`), so a forgotten
+  VPN fails rather than hangs. A slow early section leaves less for later ones.
 
 ## Gotchas
 
@@ -120,8 +121,9 @@ extracted later.
   `internal/config.Config` has **no** `Schema` field at all; the section is read
   separately by `Load` in `internal/schema/config/config.go`. Concluding schema settings
   don't exist because they're absent from the main config struct is the single
-  easiest wrong turn here — and it is why `rivet project register-cli` silently
-  deletes the section (see [[cli]]).
+  easiest wrong turn here. It is also why `Config.Write` has to merge rather
+  than marshal: `rivet project register-cli` used to delete the section (see
+  [[cli]]).
 - **An empty result and an uncaptured one are different answers.** A gap on
   `slow_queries` or `missing_index_hints` means "unknown", not "none", and the
   commands whose entire output *is* that section say so explicitly. Gaps carry a
@@ -142,7 +144,7 @@ extracted later.
 - **Unreachable DB plus an existing snapshot serves the snapshot, loudly.** A
   deliberate choice: schema questions are mostly still answerable from old data,
   so labelled-stale beats a hard error. No snapshot and no DB *is* an error.
-- **`schema overview` pings; everything else doesn't.** `Connected` used to be
+- **`schema overview` always pings; other commands ping only when they capture.** `Connected` used to be
   set purely because a snapshot file loaded, claiming a connection never made.
   It now reflects a real ping, on a shorter timeout than the query path because
   overview dials every configured database.

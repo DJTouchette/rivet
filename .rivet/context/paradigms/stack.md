@@ -62,8 +62,8 @@ the entire static bar.
 ## Common patterns
 
 - **Sibling tools are consumed as module versions with no `replace`
-  directives.** `go.mod` pins vaulty v0.4.0 and, until their next releases,
-  pseudo-versions of recon and witness. Editing a sibling repo changes nothing
+  directives.** Until their next releases, `go.mod` pins
+  pseudo-versions of recon, witness and vaulty. Editing a sibling repo changes nothing
   here until `go.mod` points at a version that contains the edit — the most
   common wasted hour in this codebase. Details in [[tool-embedding]].
 - **CGo is mandatory.** All eighteen tree-sitter modules in `go.mod` are marked

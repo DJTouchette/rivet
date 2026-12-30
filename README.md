@@ -202,11 +202,11 @@ Results are cached for 24 hours (`cache.max_age`), and every answer says how old
 
 ```bash
 rivet vaulty init
-rivet vaulty set STRIPE_KEY --domains api.stripe.com --commands stripe
+rivet vaulty set STRIPE_KEY --domains api.stripe.com
 rivet vaulty start
 ```
 
-`vaulty.proxy` and `vaulty.exec` need that daemon running, and restarted after you add or change a secret. Policies limit where a secret can go, but a command run with a secret has its real value. Read [Vaulty's security notes](https://github.com/djtouchette/vaulty#security) before trusting it with anything important.
+`vaulty.proxy` and `vaulty.exec` need that daemon running. Each secret works only for the hosts and commands you allow, but a command you do allow has its real value. Read [Vaulty's security notes](https://github.com/djtouchette/vaulty#security) before trusting it with anything important.
 
 ## Project commands
 

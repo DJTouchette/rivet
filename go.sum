@@ -25,14 +25,10 @@ github.com/danieljoos/wincred v1.2.3/go.mod h1:6qqX0WNrS4RzPZ1tnroDzq9kY3fu1KwE7
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
-github.com/djtouchette/recon v0.13.2 h1:PdT7mZT+Tdi/04sZ82ghFUVku/06MTdhIhKyC1xIXIQ=
-github.com/djtouchette/recon v0.13.2/go.mod h1:yFsZJT9FiYoGR8q4FzyDuSwRKhYFp7XE//WGZZvL944=
 github.com/djtouchette/recon v0.13.3-0.20261230185433-9485d63b005a h1:B9VMP/22Xc3LuhZHA0ItkSN9pU1TE8Ub3KjJxNGtNN4=
 github.com/djtouchette/recon v0.13.3-0.20261230185433-9485d63b005a/go.mod h1:yFsZJT9FiYoGR8q4FzyDuSwRKhYFp7XE//WGZZvL944=
-github.com/djtouchette/vaulty v0.4.0 h1:BIEVMEHS/OFvLZcY4a5HxCGDBMsO6pfBYNuHZLsBcsw=
-github.com/djtouchette/vaulty v0.4.0/go.mod h1:xStYbWtFYLTajuIwxrJwsL9szkPgCI8PaT3mdhbfpK8=
-github.com/djtouchette/witness v0.7.0 h1:kUq8Jf4jsEFWvPwZoNplEMev+b51fGnupEh8pr0f9B4=
-github.com/djtouchette/witness v0.7.0/go.mod h1:zi1kghoIkm+twSqR4YxAqwNzNjqOiFq/4Oo7aiiHYGo=
+github.com/djtouchette/vaulty v0.4.1-0.20261230193857-06e30a33f779 h1:GLg1xJ3P4YGBGHZCHxpdUIesubzNPnSEz9TZ/ahrhdw=
+github.com/djtouchette/vaulty v0.4.1-0.20261230193857-06e30a33f779/go.mod h1:0robh2csG1qPmPe5tLrBz4bOoyJ7cNumedA8zKOpBeA=
 github.com/djtouchette/witness v0.7.1-0.20261230185633-9ee76ef7b9d8 h1:BFVpwN2OK1vYYx6BdAx32xmMcglUpkq3jQlIrQkWqxQ=
 github.com/djtouchette/witness v0.7.1-0.20261230185633-9ee76ef7b9d8/go.mod h1:JXMBYZu1oScU7uGSCIy6+9FuJsQpFSzKHTenGfd1xE8=
 github.com/dustin/go-humanize v1.0.1 h1:GzkhY7T5VNhEkwH0PVJgjz+fX1rhBrR7pRT3mDkpeCY=

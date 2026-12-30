@@ -242,7 +242,7 @@ func Builtins() []Capability {
 		{
 			Name:        "vaulty.set",
 			Kind:        KindTool,
-			Description: "Add or update a secret in the vault",
+			Description: "Add or update a secret and its limits: NAME --value V, with --domains for the hosts it may be sent to and --commands for the programs that may use it. Limits you leave out stay as they are",
 			Command:     []string{"vaulty", "set"},
 			Output:      "text",
 			Safety:      SafetyLevelGuarded,
@@ -262,7 +262,7 @@ func Builtins() []Capability {
 		{
 			Name:        "vaulty.exec",
 			Kind:        KindTool,
-			Description: "Execute a command with secrets injected into environment",
+			Description: "Run a command with secrets in its environment and redacted from its output: --secret NAME (repeatable) -- program arg arg. $NAME in an argument becomes the value. A secret limited to certain commands runs without a shell, so no pipes, redirects or &&. Runs in rivet's working directory",
 			Command:     []string{"vaulty", "exec"},
 			Output:      "text",
 			Safety:      SafetyLevelGuarded,
@@ -271,7 +271,7 @@ func Builtins() []Capability {
 		{
 			Name:        "vaulty.proxy",
 			Kind:        KindTool,
-			Description: "Make an authenticated HTTP request through Vaulty",
+			Description: "Make an HTTP request with a secret added by Vaulty and redacted from the response: METHOD URL --secret NAME, with --header and --body as needed. The host has to be one the secret is allowed for",
 			Command:     []string{"vaulty", "proxy"},
 			Output:      "json",
 			Safety:      SafetyLevelGuarded,

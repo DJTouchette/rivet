@@ -27,8 +27,8 @@ var executable = os.Executable
 // stdin contains all three.
 func Run(args []string) (stdout, stderr string, exitCode int, err error) {
 	if revealsSecrets(args) {
-		return "", "vaulty: export-env --reveal prints raw secret values, so it is not available to agents. " +
-			"A person can run 'rivet vaulty export-env --reveal' in a terminal.\n", 1, nil
+		return "", "vaulty: --reveal prints raw secret values, so it is not available to agents. " +
+			"A person can run 'rivet vaulty " + args[0] + " --reveal' in a terminal.\n", 1, nil
 	}
 
 	bin, err := executable()
@@ -55,7 +55,7 @@ func Run(args []string) (stdout, stderr string, exitCode int, err error) {
 // revealsSecrets reports whether args would return raw secret values. The point
 // of vaulty is that an agent can use a secret without seeing it.
 func revealsSecrets(args []string) bool {
-	if len(args) == 0 || args[0] != "export-env" {
+	if len(args) == 0 || !strings.HasPrefix(args[0], "export") {
 		return false
 	}
 	for _, a := range args[1:] {

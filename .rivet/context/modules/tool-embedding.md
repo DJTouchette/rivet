@@ -55,7 +55,7 @@ in-process unless vaulty stops doing all three.
 ## Key modules
 
 - `internal/{recon,witness}/*.go` — the buffering adapters
-- `internal/vaulty/vaulty.go` — the child-process adapter; refuses `export-env --reveal`
+- `internal/vaulty/vaulty.go` — the child-process adapter; refuses `--reveal` on any export
 - `internal/capabilities/executor.go` — `Command[0]` dispatch to in-process vs `os/exec`
 - `internal/capabilities/builtins.go` — capability declarations (data, not code)
 - `internal/cli/project.go` — `newExecutor`, where runners are registered

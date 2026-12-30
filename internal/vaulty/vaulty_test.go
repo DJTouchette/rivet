@@ -99,6 +99,9 @@ func TestRunNeverRevealsSecrets(t *testing.T) {
 			t.Errorf("%s returned the raw secret", flag)
 		}
 	}
+	if out, _, code, _ := Run([]string{"export-k8s", "--name", "x", "--reveal"}); code == 0 || strings.Contains(out, "API_KEY") {
+		t.Errorf("export-k8s --reveal should be refused too: code %d out %q", code, out)
+	}
 	if out, _, code, _ := Run([]string{"export-env"}); code != 0 || !strings.Contains(out, "API_KEY=") {
 		t.Errorf("redacted export should still work: code %d out %q", code, out)
 	}

@@ -57,12 +57,10 @@ const quickAbove = 2000
 // ignore holds globs to leave out.
 //
 // It uses recon's library rather than its CLI, because only the library exposes
-// the import graph, and it indexes from scratch rather than through the shared
-// cache. The shared cache is refreshed incrementally: recon rescans the
-// imports of changed files only, but what an import resolves to also depends
-// on which other files exist and what they declare. Add a file and its
-// unchanged importers keep their old edges, so a warm cache and a fresh CI
-// checkout would disagree about the same commit. The result is kept until any
+// the import graph. It indexes from scratch rather than through the shared
+// cache because recon's refresh used to leave stale edges, so a warm cache and a
+// fresh CI checkout disagreed about the same commit. The recon rivet now embeds
+// keeps the two equal, so this no longer has to. The result is kept until any
 // file changes, so only the first call after an edit pays for it.
 //
 // With quick set, a large project whose files changed since the last full index

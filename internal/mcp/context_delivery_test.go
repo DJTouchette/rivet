@@ -30,7 +30,7 @@ func newDeliveryServer(t *testing.T) *Server {
 			"- Grants are OR-unioned.\n"},
 	}
 	reg := capabilities.NewRegistry()
-	s := NewServer(reg, capabilities.NewExecutor(reg), docs, nil, nil, "test", true)
+	s := NewServer(reg, capabilities.NewExecutor(reg), docs, nil, "test", true)
 	s.SetLearningsDir(t.TempDir())
 	return s
 }

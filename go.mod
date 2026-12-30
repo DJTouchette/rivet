@@ -4,9 +4,9 @@ go 1.25.7
 
 require (
 	github.com/DATA-DOG/go-sqlmock v1.5.2
-	github.com/djtouchette/recon v0.13.2
-	github.com/djtouchette/vaulty v0.4.0
-	github.com/djtouchette/witness v0.7.0
+	github.com/djtouchette/recon v0.13.3-0.20261230185433-9485d63b005a
+	github.com/djtouchette/vaulty v0.4.1-0.20261230193857-06e30a33f779
+	github.com/djtouchette/witness v0.7.1-0.20261230185633-9ee76ef7b9d8
 	github.com/jackc/pgx/v5 v5.9.1
 	github.com/microsoft/go-mssqldb v1.9.8
 	github.com/spf13/cobra v1.10.2

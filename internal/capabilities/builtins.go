@@ -242,7 +242,7 @@ func Builtins() []Capability {
 		{
 			Name:        "vaulty.set",
 			Kind:        KindTool,
-			Description: "Add or update a secret in the vault",
+			Description: "Add or update a secret and its limits: NAME --value V, with --domains for the hosts it may be sent to and --commands for the programs that may use it. Limits you leave out stay as they are",
 			Command:     []string{"vaulty", "set"},
 			Output:      "text",
 			Safety:      SafetyLevelGuarded,
@@ -252,15 +252,17 @@ func Builtins() []Capability {
 			Name:        "vaulty.remove",
 			Kind:        KindTool,
 			Description: "Remove a secret from the vault",
-			Command:     []string{"vaulty", "remove"},
-			Output:      "text",
-			Safety:      SafetyLevelDangerous,
-			Builtin:     true,
+			// Approval is the executor's gate on a dangerous capability. Vaulty's
+			// own y/N prompt has no stdin here and would abort every time.
+			Command: []string{"vaulty", "remove", "--yes"},
+			Output:  "text",
+			Safety:  SafetyLevelDangerous,
+			Builtin: true,
 		},
 		{
 			Name:        "vaulty.exec",
 			Kind:        KindTool,
-			Description: "Execute a command with secrets injected into environment",
+			Description: "Run a command with secrets in its environment and redacted from its output: --secret NAME (repeatable) -- program arg arg. $NAME in an argument becomes the value. A secret limited to certain commands runs without a shell, so no pipes, redirects or &&. Runs in rivet's working directory",
 			Command:     []string{"vaulty", "exec"},
 			Output:      "text",
 			Safety:      SafetyLevelGuarded,
@@ -269,7 +271,7 @@ func Builtins() []Capability {
 		{
 			Name:        "vaulty.proxy",
 			Kind:        KindTool,
-			Description: "Make an authenticated HTTP request through Vaulty",
+			Description: "Make an HTTP request with a secret added by Vaulty and redacted from the response: METHOD URL --secret NAME, with --header and --body as needed. The host has to be one the secret is allowed for",
 			Command:     []string{"vaulty", "proxy"},
 			Output:      "json",
 			Safety:      SafetyLevelGuarded,
@@ -278,7 +280,7 @@ func Builtins() []Capability {
 		{
 			Name:        "vaulty.export-env",
 			Kind:        KindTool,
-			Description: "Export secrets as environment variables",
+			Description: "Export secrets as environment variables, with values redacted",
 			Command:     []string{"vaulty", "export-env"},
 			Output:      "text",
 			Safety:      SafetyLevelGuarded,

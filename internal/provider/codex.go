@@ -25,8 +25,7 @@ const codexConfigPath = "$CODEX_HOME/config.toml (~/.codex/config.toml by defaul
 //
 //   - MCP servers are registered globally in config.toml, not per-project, so
 //     rivet cannot write a committable file for them. It shells out to `codex
-//     mcp add` and lets codex own its own config, the same discipline rivet
-//     applies to rally's on-disk artifacts.
+//     mcp add` and lets codex own its own config.
 //   - Subagent briefs use a manifest format rivet has not ported, so AgentsDir
 //     is empty and the generated instruction file omits the paragraph about
 //     them.

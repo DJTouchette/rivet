@@ -61,10 +61,11 @@ the entire static bar.
 
 ## Common patterns
 
-- **Sibling tools are consumed as tagged module versions with no `replace`
-  directives.** `go.mod` pins recon v0.13.2, witness v0.7.0, vaulty v0.4.0.
-  Editing a sibling repo changes nothing here until it is tagged and bumped —
-  the most common wasted hour in this codebase. Details in [[tool-embedding]].
+- **Sibling tools are consumed as module versions with no `replace`
+  directives.** `go.mod` pins vaulty v0.4.0 and, until their next releases,
+  pseudo-versions of recon and witness. Editing a sibling repo changes nothing
+  here until `go.mod` points at a version that contains the edit — the most
+  common wasted hour in this codebase. Details in [[tool-embedding]].
 - **CGo is mandatory.** All eighteen tree-sitter modules in `go.mod` are marked
   indirect: they arrive through recon (and witness) rather than being used
   here, but they still link C. A `CGO_ENABLED=0` build will not work,

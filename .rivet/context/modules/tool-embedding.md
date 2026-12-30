@@ -1,12 +1,11 @@
 ---
-tags: [recon, witness, vaulty, rally, embedding, composition, capabilities, adapters, cache]
+tags: [recon, witness, vaulty, embedding, composition, capabilities, adapters, cache]
 owner: djtouchette
 last_reviewed: 2026-12-30
 related_paths:
   - "internal/recon/**"
   - "internal/witness/**"
   - "internal/vaulty/**"
-  - "internal/rally/**"
   - "scripts/**"
   - "internal/capabilities/executor.go"
   - "internal/cli/serve.go"
@@ -14,24 +13,22 @@ related_paths:
 
 # Sibling Tool Embedding
 
-How rivet composes recon, witness, vaulty and rally. Read this before changing
-anything about how a sibling tool is invoked — the two integration mechanisms
-look similar from the outside and are not interchangeable.
+How rivet composes recon, witness and vaulty. Read this before changing
+anything about how a sibling tool is invoked.
 
 ## Overview
 
-Four sibling tools live in their own repos under the same umbrella. Rivet
-integrates them **two different ways**, deliberately.
-
-**Embedded (recon, witness, vaulty).** Recon is embedded but not exposed: it
+Three sibling tools live in their own repos and are compiled into rivet. Recon is embedded but not exposed: it
 has no capabilities, runner or CLI command. It indexes the repo for witness,
 `rivet context scaffold` and code docs, which call `recon.Run` directly.
 Structure tracking uses recon's *library* (`internal/recon/codefiles.go`),
 because the CLI never prints the import graph. It indexes from scratch, not
-through the shared cache: recon's incremental refresh leaves unchanged importers
-with stale edges when files are added, so a warm cache disagrees with CI. The
-exact result is kept in `codefiles.json` in the cache directory until a file changes.
- Each exports its cobra root command
+through the shared cache, and keeps the result in `codefiles.json` in the cache
+directory until a file changes. Before the current pin recon's refresh left stale
+edges, so a warm cache disagreed with CI; recon now tests that a refresh equals a
+cold build, so reading the shared cache here would be safe.
+
+Each exports its cobra root command
 from `<sibling>/pkg/embedded`. Rivet wraps that in a ~35-line adapter
 (`internal/{recon,witness}/*.go`) that swaps stdout/stderr for buffers,
 sets `SilenceErrors`/`SilenceUsage`, and returns
@@ -55,12 +52,6 @@ Vaulty is embedded too, but its adapter re-runs the rivet binary as
 they wrote over the MCP stream and could end the server. Don't move it back
 in-process unless vaulty stops doing all three.
 
-**On-disk contract (rally).** Rally is the exception. It *has* a `<sibling>/pkg/embedded`,
-but rivet never imports it. `internal/rally/pins.go` reads `pins.json`
-and `tickets/*.md` from rally's data directory directly and implements the generic `pins.Provider`
-interface. The file format is the contract; there is no Go dependency on rally
-at all.
-
 ## Key modules
 
 - `internal/{recon,witness}/*.go` — the buffering adapters
@@ -68,13 +59,12 @@ at all.
 - `internal/capabilities/executor.go` — `Command[0]` dispatch to in-process vs `os/exec`
 - `internal/capabilities/builtins.go` — capability declarations (data, not code)
 - `internal/cli/project.go` — `newExecutor`, where runners are registered
-- `internal/rally/pins.go` — the on-disk provider, not an embed
 - `internal/cli/{witness,vaulty}.go` — same commands re-parented as `rivet <tool>` CLI subtrees
 
 ## Failure modes
 
 - The Witness adapter preserves test-runner exit codes via the exported
-  `embedded.TestsFailed` error (available since v0.5.0; current pin v0.7.0).
+  `embedded.TestsFailed` error (available since v0.5.0).
   Its regression test verifies exit 17. Other Witness errors return 1 with an explanation.
   Older installed Rivet builds may still flatten these codes; changing source
   does not update a running binary. The Recon adapter still flattens its errors to 1;
@@ -87,19 +77,14 @@ at all.
   "there was nothing to do".
 - Sibling tools are consumed as **tagged module versions**, not `replace`
   directives (dropped in commit `9f908f5`). A change in `../recon` does nothing
-  here until it is tagged and `go.mod` is bumped. Editing the sibling repo and
+  here until `go.mod` points at a version that contains it. Editing the sibling repo and
   expecting rivet to pick it up is the most common wasted hour.
-- Rally's coupling is invisible to the compiler. `dataDir` in
-  `internal/rally/pins.go` copies rally's `store.BaseDir` lookup (`$RALLY_DIR`,
-  `.rally`, `.rivet/rally`); change both together. Changing the shape of
-  `.rally/pins.json` in the rally repo breaks rivet at runtime with nothing
-  failing at build time. `internal/rally/pins.go` also deliberately mirrors
-  rally's file/dir permissions (0644/0755) so pinning from rivet doesn't change
-  them out from under rally.
 
 ## Current Witness pin
 
-Rivet embeds Witness v0.7.0. Structured `select --format plan` output carries
+Rivet embeds a pseudo-version of Witness: v0.7.0 plus the fix that links tests
+added after the first index and finds the tests of deleted files. Repin to the
+tag once witness is released. Structured `select --format plan` output carries
 argv/cwd, status, coverage and diagnostics; it is available through CLI and MCP.
 Local Cargo patches widen to every discovered Cargo suite, including workspace
 and package commands, so execution can repeat packages. Unsupported overrides,

@@ -2,54 +2,13 @@ package mcp
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/djtouchette/rivet/internal/capabilities"
 	rivetctx "github.com/djtouchette/rivet/internal/context"
-	"github.com/djtouchette/rivet/internal/pins"
 	"github.com/djtouchette/rivet/internal/policy"
 )
-
-type fakePinProvider struct {
-	src    string
-	items  []pins.Item
-	pinned map[string]string // id -> note
-	pinErr error
-}
-
-func newFakePinProvider(src string) *fakePinProvider {
-	return &fakePinProvider{src: src, pinned: map[string]string{}}
-}
-
-func (f *fakePinProvider) Source() string { return f.src }
-func (f *fakePinProvider) List() ([]pins.Item, error) {
-	out := append([]pins.Item(nil), f.items...)
-	for id, note := range f.pinned {
-		out = append(out, pins.Item{URI: f.src + "://pinned/" + id, Name: id, Description: note})
-	}
-	return out, nil
-}
-func (f *fakePinProvider) Read(uri string) (pins.Item, error) {
-	for _, it := range f.items {
-		if it.URI == uri {
-			return it, nil
-		}
-	}
-	return pins.Item{}, fmt.Errorf("not found: %s", uri)
-}
-func (f *fakePinProvider) Pin(id, note string) error {
-	if f.pinErr != nil {
-		return f.pinErr
-	}
-	f.pinned[id] = note
-	return nil
-}
-func (f *fakePinProvider) Unpin(id string) error {
-	delete(f.pinned, id)
-	return nil
-}
 
 func newTestServer(t *testing.T) *Server {
 	t.Helper()
@@ -88,7 +47,7 @@ func newTestServer(t *testing.T) *Server {
 		},
 	}
 
-	s := NewServer(reg, exec, contexts, nil, nil, "test", true)
+	s := NewServer(reg, exec, contexts, nil, "test", true)
 	s.SetLearningsDir(t.TempDir())
 	return s
 }
@@ -174,10 +133,9 @@ func TestToolsList(t *testing.T) {
 	unmarshalResult(t, resp, &result)
 
 	// 10 rivet tools (map, context-list/show/recommend, runbook, learn, runbook-draft,
-	// intent, intent-propose, intent-approve) + 2 rally pin tools + 2 registry
-	// capabilities = 14
-	if len(result.Tools) != 14 {
-		t.Fatalf("expected 14 tools, got %d", len(result.Tools))
+	// intent, intent-propose, intent-approve) + 2 registry capabilities = 12
+	if len(result.Tools) != 12 {
+		t.Fatalf("expected 12 tools, got %d", len(result.Tools))
 	}
 
 	byName := map[string]Tool{}
@@ -192,7 +150,6 @@ func TestToolsList(t *testing.T) {
 		"rivet.intent", "rivet.intent-propose", "rivet.intent-approve",
 		"rivet.map", "rivet.context-list", "rivet.context-show", "rivet.context-recommend",
 		"rivet.runbook", "rivet.learn", "rivet.runbook-draft",
-		"rally.pin", "rally.unpin",
 		// Registry capabilities follow (sorted by name).
 		"danger-cmd", "echo-test",
 	}
@@ -350,7 +307,7 @@ func TestToolsCallFlagsANonZeroExitAsAnError(t *testing.T) {
 		return "", "witness: no test runner known for language \"java\"\n", 1, nil
 	})
 
-	s := NewServer(reg, exec, nil, nil, nil, "test", true)
+	s := NewServer(reg, exec, nil, nil, "test", true)
 	s.SetLearningsDir(t.TempDir())
 
 	resp := call(t, s, `{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"witness.run","arguments":{}}}`)
@@ -430,7 +387,7 @@ func TestContextListTool(t *testing.T) {
 func TestContextListToolEmpty(t *testing.T) {
 	reg := capabilities.NewRegistry()
 	exec := capabilities.NewExecutor(reg)
-	s := NewServer(reg, exec, nil, nil, nil, "test", true)
+	s := NewServer(reg, exec, nil, nil, "test", true)
 
 	resp := call(t, s, `{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"rivet.context-list","arguments":{}}}`)
 
@@ -526,7 +483,7 @@ func TestResourcesList(t *testing.T) {
 func TestResourcesListEmpty(t *testing.T) {
 	reg := capabilities.NewRegistry()
 	exec := capabilities.NewExecutor(reg)
-	s := NewServer(reg, exec, nil, nil, nil, "test", true)
+	s := NewServer(reg, exec, nil, nil, "test", true)
 
 	resp := call(t, s, `{"jsonrpc":"2.0","id":6,"method":"resources/list","params":{}}`)
 
@@ -627,7 +584,7 @@ func TestToolsCallBlockedByPolicy(t *testing.T) {
 			RequireEnv: []string{"NEVER_SET_XYZ_TEST_ONLY"},
 		},
 	}
-	s := NewServer(reg, exec, nil, nil, policies, "test", true)
+	s := NewServer(reg, exec, nil, policies, "test", true)
 
 	resp := call(t, s, `{"jsonrpc":"2.0","id":99,"method":"tools/call","params":{"name":"gated-cmd","arguments":{"approve":true}}}`)
 
@@ -649,7 +606,7 @@ func TestToolsCallBlockedByPolicy(t *testing.T) {
 func newLearnServer(t *testing.T) *Server {
 	t.Helper()
 	reg := capabilities.NewRegistry()
-	s := NewServer(reg, capabilities.NewExecutor(reg), nil, nil, nil, "test", true)
+	s := NewServer(reg, capabilities.NewExecutor(reg), nil, nil, "test", true)
 	s.SetLearningsDir(t.TempDir())
 	return s
 }
@@ -788,65 +745,6 @@ func TestServeMultipleMessages(t *testing.T) {
 	}
 }
 
-func TestRallyPinTool(t *testing.T) {
-	reg := capabilities.NewRegistry()
-	exec := capabilities.NewExecutor(reg)
-	pinReg := pins.NewRegistry()
-	fake := newFakePinProvider("rally")
-	pinReg.Add(fake)
-
-	s := NewServer(reg, exec, nil, pinReg, nil, "test", true)
-
-	resp := call(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rally.pin","arguments":{"id":"RAL-1","note":"WIP"}}}`)
-	var result ToolCallResult
-	unmarshalResult(t, resp, &result)
-	if result.IsError {
-		t.Fatalf("rally.pin returned error: %+v", result.Content)
-	}
-	if note, ok := fake.pinned["RAL-1"]; !ok || note != "WIP" {
-		t.Fatalf("expected RAL-1 pinned with note WIP, got %+v", fake.pinned)
-	}
-
-	resp = call(t, s, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"rally.unpin","arguments":{"id":"RAL-1"}}}`)
-	unmarshalResult(t, resp, &result)
-	if result.IsError {
-		t.Fatalf("rally.unpin returned error: %+v", result.Content)
-	}
-	if _, ok := fake.pinned["RAL-1"]; ok {
-		t.Fatal("RAL-1 should be unpinned")
-	}
-}
-
-func TestRallyPinTool_MissingID(t *testing.T) {
-	reg := capabilities.NewRegistry()
-	exec := capabilities.NewExecutor(reg)
-	pinReg := pins.NewRegistry()
-	pinReg.Add(newFakePinProvider("rally"))
-
-	s := NewServer(reg, exec, nil, pinReg, nil, "test", true)
-
-	resp := call(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rally.pin","arguments":{}}}`)
-	var result ToolCallResult
-	unmarshalResult(t, resp, &result)
-	if !result.IsError {
-		t.Fatal("expected IsError when id is missing")
-	}
-}
-
-func TestRallyPinTool_NoRegistry(t *testing.T) {
-	reg := capabilities.NewRegistry()
-	exec := capabilities.NewExecutor(reg)
-
-	s := NewServer(reg, exec, nil, nil, nil, "test", true)
-
-	resp := call(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rally.pin","arguments":{"id":"RAL-1"}}}`)
-	var result ToolCallResult
-	unmarshalResult(t, resp, &result)
-	if !result.IsError {
-		t.Fatal("expected IsError when pin registry is nil")
-	}
-}
-
 // ---------------------------------------------------------------------------
 // context-show across tiers, and wiki link resolution
 // ---------------------------------------------------------------------------
@@ -939,7 +837,7 @@ func TestWitnessEmptyPayloadIsUnproven(t *testing.T) {
 	reg.Register(capabilities.Capability{Name: "witness.run", Kind: capabilities.KindTool, Command: []string{"witness", "select", "--format", "exec"}, Safety: capabilities.SafetyLevelSafe, Builtin: true})
 	executor := capabilities.NewExecutor(reg)
 	executor.RegisterInProcess("witness", func([]string) (string, string, int, error) { return "", "", 0, nil })
-	s := NewServer(reg, executor, nil, pins.NewRegistry(), nil, "test", false)
+	s := NewServer(reg, executor, nil, nil, "test", false)
 	response := call(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"witness.run","arguments":{}}}`)
 	b, _ := json.Marshal(response)
 	if !strings.Contains(string(b), `"isError":true`) || !strings.Contains(string(b), "unproven") {

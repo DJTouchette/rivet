@@ -5,8 +5,8 @@
 // different names, in different formats, and in different places. A Provider
 // answers where and how; the content stays provider-neutral.
 //
-// The shape follows pins.Provider: a short list of questions a caller can ask,
-// with each implementation owning the one harness it knows about.
+// A Provider is a short list of questions a caller can ask, with each
+// implementation owning the one harness it knows about.
 package provider
 
 import (

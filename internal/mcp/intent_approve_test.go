@@ -11,7 +11,6 @@ import (
 
 	"github.com/djtouchette/rivet/internal/capabilities"
 	rivetctx "github.com/djtouchette/rivet/internal/context"
-	"github.com/djtouchette/rivet/internal/pins"
 )
 
 func TestNegotiateVersion(t *testing.T) {
@@ -47,7 +46,7 @@ func approveProject(t *testing.T) (*Server, string, string) {
 		t.Fatal(err)
 	}
 	reg := capabilities.NewRegistry()
-	s := NewServer(reg, capabilities.NewExecutor(reg), nil, pins.NewRegistry(), nil, "test", false)
+	s := NewServer(reg, capabilities.NewExecutor(reg), nil, nil, "test", false)
 	s.SetIntent(intents, root, rivetctx.ScanOptions{})
 
 	resp := call(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rivet.intent-propose","arguments":{"change":"add","doc":"billing","statement":"Credit notes never exceed the invoice.","why":"refund loophole"}}}`)
@@ -313,7 +312,7 @@ func TestToolAnnotations(t *testing.T) {
 			t.Errorf("%s should be read-only", name)
 		}
 	}
-	for _, name := range []string{"rivet.learn", "rivet.runbook-draft", "rivet.intent-propose", "rivet.intent-approve", "rally.pin", "rally.unpin", "danger-cmd"} {
+	for _, name := range []string{"rivet.learn", "rivet.runbook-draft", "rivet.intent-propose", "rivet.intent-approve", "danger-cmd"} {
 		if readOnly[name] {
 			t.Errorf("%s writes, so it must not claim read-only", name)
 		}

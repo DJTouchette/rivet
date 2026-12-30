@@ -4,7 +4,6 @@ owner: djtouchette
 last_reviewed: 2026-12-28
 related_paths:
   - "internal/mcp/**"
-  - "internal/pins/**"
   - "internal/cli/serve.go"
   - "internal/cli/hooks.go"
 ---
@@ -28,10 +27,6 @@ _Generated from the code by `rivet context refresh`. Edits here are overwritten.
 - `map.go`
 - `modern.go`
 - `server.go`: `Request`, `Response`, `RPCError`, `Tool`, `ToolCallResult`, `ContentItem`, …
-
-`internal/pins/`
-
-- `pins.go`: `Item`, `Provider`, `Writer`, `Registry`, `NewRegistry`
 <!-- /rivet:structure -->
 
 ## High-risk files
@@ -41,9 +36,9 @@ _Generated from the code by `rivet context refresh`. Edits here are overwritten.
 ## Overview
 
 The JSON-RPC 2.0 stdio server Claude Code talks to. It exposes two surfaces:
-**tools** (built-in `rivet.*` / `rally.*` handlers plus every registered
-capability, routed through the executor) and **resources** (context docs, wiki,
-runbooks, code-extracted docs, and pinned tickets).
+**tools** (built-in `rivet.*` handlers plus every registered capability,
+routed through the executor) and **resources** (context docs, wiki,
+runbooks and code-extracted docs).
 
 `server.go` is one large file with a flat `handleToolsCall` switch: built-in
 rivet tools are matched by name first and return early; everything else falls

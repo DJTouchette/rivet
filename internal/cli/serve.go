@@ -9,8 +9,6 @@ import (
 	rivetctx "github.com/djtouchette/rivet/internal/context"
 	"github.com/djtouchette/rivet/internal/context/semantic"
 	"github.com/djtouchette/rivet/internal/mcp"
-	"github.com/djtouchette/rivet/internal/pins"
-	"github.com/djtouchette/rivet/internal/rally"
 	"github.com/djtouchette/rivet/internal/recon"
 	"github.com/spf13/cobra"
 )
@@ -70,11 +68,8 @@ Configure Claude Code to use this server by adding to your MCP settings:
 				codeDocs = nil
 			}
 
-			pinReg := pins.NewRegistry()
-			pinReg.Add(rally.NewPinProvider())
-
 			policies := buildPolicies(cfg)
-			srv := mcp.NewServer(reg, exec, contexts, pinReg, policies, version, cfg.Context.ShouldAutoCompact())
+			srv := mcp.NewServer(reg, exec, contexts, policies, version, cfg.Context.ShouldAutoCompact())
 			srv.SetWiki(wiki)
 			srv.SetRunbooks(runbooks)
 			srv.SetCodeDocs(codeDocs)

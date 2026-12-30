@@ -136,8 +136,8 @@ func offersFormElicitation(raw json.RawMessage) bool {
 
 // cacheTTL gives the freshness hint for the results the spec requires one on.
 // The tool set is fixed for the life of the process, but a client may keep a
-// cached list across restarts, so it is short. Documents and pins change under
-// a running server (an approval rewrites an intent doc), so they are always
+// cached list across restarts, so it is short. Documents change under a
+// running server (an approval rewrites an intent doc), so they are always
 // revalidated.
 var cacheTTL = map[string]time.Duration{
 	"server/discover": 5 * time.Minute,

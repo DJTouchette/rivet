@@ -1,7 +1,7 @@
 // Package rally provides a rivet-side adapter for rally's pinned tickets.
 //
 // The adapter implements pins.Provider by reading rally's on-disk artifacts
-// directly — .rally/pins.json and .rally/tickets/*.md — rather than importing
+// directly — pins.json and tickets/*.md in rally's data directory — rather than importing
 // rally's internal packages. The on-disk format is the contract; this keeps
 // rivet decoupled from rally's Go module.
 package rally
@@ -18,14 +18,14 @@ import (
 )
 
 const (
-	pinsPath   = ".rally/pins.json"
-	ticketsDir = ".rally/tickets"
-	source     = "rally"
-	uriPrefix  = "rally://pinned/"
-	mimeType   = "text/markdown"
+	pinsFileName = "pins.json"
+	ticketsDir   = "tickets"
+	source       = "rally"
+	uriPrefix    = "rally://pinned/"
+	mimeType     = "text/markdown"
 )
 
-// rallyPin matches the on-disk shape of an entry in .rally/pins.json.
+// rallyPin matches the on-disk shape of an entry in pins.json.
 type rallyPin struct {
 	TicketID string    `json:"ticket_id"`
 	PinnedAt time.Time `json:"pinned_at"`
@@ -45,8 +45,31 @@ const (
 
 // PinProvider reads pinned tickets from a rally-managed directory.
 type PinProvider struct {
-	// Root is the directory rally writes into (typically "." — the project root).
+	// Root is the project root (typically "."), which holds rally's data directory.
 	Root string
+}
+
+// candidateDirs are where rally looks for its data directory, in order.
+var candidateDirs = []string{".rally", ".rivet/rally"}
+
+// dataDir finds rally's data directory by the rules rally itself uses
+// (store.BaseDir): $RALLY_DIR, then the first candidate that exists, then
+// .rally. The two have to agree, or rivet reads no pins and writes new ones to
+// a second directory that rally then prefers over the real one.
+func (p *PinProvider) dataDir() string {
+	if d := os.Getenv("RALLY_DIR"); d != "" {
+		if filepath.IsAbs(d) {
+			return d
+		}
+		return filepath.Join(p.Root, d)
+	}
+	for _, d := range candidateDirs {
+		dir := filepath.Join(p.Root, d)
+		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+			return dir
+		}
+	}
+	return filepath.Join(p.Root, candidateDirs[0])
 }
 
 // NewPinProvider returns a provider rooted at the current working directory.
@@ -139,7 +162,7 @@ func (p *PinProvider) Read(uri string) (pins.Item, error) {
 	}, nil
 }
 
-// Pin adds a ticket to .rally/pins.json. Re-pinning is idempotent and does
+// Pin adds a ticket to pins.json. Re-pinning is idempotent and does
 // not refresh PinnedAt; an empty note never overwrites an existing one.
 // This matches rally's own AddPin semantics.
 func (p *PinProvider) Pin(id, note string) error {
@@ -167,7 +190,7 @@ func (p *PinProvider) Pin(id, note string) error {
 	return p.writePins(pins)
 }
 
-// Unpin removes a ticket from .rally/pins.json. Removing an unpinned ticket
+// Unpin removes a ticket from pins.json. Removing an unpinned ticket
 // is a no-op.
 func (p *PinProvider) Unpin(id string) error {
 	pins, err := p.readPins()
@@ -187,7 +210,7 @@ func (p *PinProvider) Unpin(id string) error {
 }
 
 func (p *PinProvider) writePins(rp []rallyPin) error {
-	dir := filepath.Join(p.Root, ".rally")
+	dir := p.dataDir()
 	if err := os.MkdirAll(dir, pinsDirPerm); err != nil {
 		return fmt.Errorf("rally: creating %s: %w", dir, err)
 	}
@@ -195,7 +218,7 @@ func (p *PinProvider) writePins(rp []rallyPin) error {
 	if err != nil {
 		return fmt.Errorf("rally: encoding pins: %w", err)
 	}
-	path := filepath.Join(p.Root, pinsPath)
+	path := filepath.Join(dir, pinsFileName)
 	if err := os.WriteFile(path, data, pinsFilePerm); err != nil {
 		return fmt.Errorf("rally: writing %s: %w", path, err)
 	}
@@ -203,7 +226,7 @@ func (p *PinProvider) writePins(rp []rallyPin) error {
 }
 
 func (p *PinProvider) readPins() ([]rallyPin, error) {
-	path := filepath.Join(p.Root, pinsPath)
+	path := filepath.Join(p.dataDir(), pinsFileName)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -223,7 +246,7 @@ func (p *PinProvider) readPins() ([]rallyPin, error) {
 // nicety, not load-bearing.
 func (p *PinProvider) scanTicketTitles() map[string]string {
 	out := map[string]string{}
-	entries, err := os.ReadDir(filepath.Join(p.Root, ticketsDir))
+	entries, err := os.ReadDir(filepath.Join(p.dataDir(), ticketsDir))
 	if err != nil {
 		return out
 	}
@@ -231,7 +254,7 @@ func (p *PinProvider) scanTicketTitles() map[string]string {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(p.Root, ticketsDir, e.Name()))
+		data, err := os.ReadFile(filepath.Join(p.dataDir(), ticketsDir, e.Name()))
 		if err != nil {
 			continue
 		}
@@ -246,7 +269,7 @@ func (p *PinProvider) scanTicketTitles() map[string]string {
 // readTicketFile finds the markdown file for a ticket ID and returns its
 // full body plus the parsed title.
 func (p *PinProvider) readTicketFile(id string) (body, title string, err error) {
-	entries, err := os.ReadDir(filepath.Join(p.Root, ticketsDir))
+	entries, err := os.ReadDir(filepath.Join(p.dataDir(), ticketsDir))
 	if err != nil {
 		return "", "", fmt.Errorf("rally: reading tickets dir: %w", err)
 	}
@@ -259,7 +282,7 @@ func (p *PinProvider) readTicketFile(id string) (body, title string, err error) 
 		if !strings.HasSuffix(e.Name(), "-"+id+".md") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(p.Root, ticketsDir, e.Name()))
+		data, err := os.ReadFile(filepath.Join(p.dataDir(), ticketsDir, e.Name()))
 		if err != nil {
 			return "", "", fmt.Errorf("rally: reading ticket %s: %w", id, err)
 		}

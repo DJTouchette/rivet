@@ -9,7 +9,7 @@ import (
 
 func writeTicketFile(t *testing.T, root, provider, id, title, body string) {
 	t.Helper()
-	dir := filepath.Join(root, ticketsDir)
+	dir := filepath.Join(root, ".rally", ticketsDir)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -26,7 +26,7 @@ func writePinsFile(t *testing.T, root, content string) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, pinsPath), []byte(content), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, pinsFileName), []byte(content), 0644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -207,5 +207,42 @@ func TestParseFirstHeading(t *testing.T) {
 	id, title = parseFirstHeading("not a heading")
 	if id != "" || title != "" {
 		t.Fatalf("expected empty for non-heading content")
+	}
+}
+
+// Rally also keeps its data in .rivet/rally or $RALLY_DIR. Rivet has to find
+// the same directory: writing pins to a fresh .rally would make rally switch to
+// it and lose sight of the synced tickets.
+func TestPinProvider_FollowsRallyDataDir(t *testing.T) {
+	for _, tt := range []struct{ name, env, dir string }{
+		{"nested under .rivet", "", ".rivet/rally"},
+		{"RALLY_DIR", "custom/rally", "custom/rally"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("RALLY_DIR", tt.env)
+			root := t.TempDir()
+			tickets := filepath.Join(root, tt.dir, ticketsDir)
+			if err := os.MkdirAll(tickets, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(tickets, "jira-RAL-1.md"), []byte("# RAL-1: Fix it\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
+
+			p := &PinProvider{Root: root}
+			if err := p.Pin("RAL-1", ""); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(filepath.Join(root, tt.dir, pinsFileName)); err != nil {
+				t.Errorf("pin not written to rally's directory: %v", err)
+			}
+			if _, err := os.Stat(filepath.Join(root, ".rally")); err == nil {
+				t.Error("created a second .rally directory")
+			}
+			item, err := p.Read("rally://pinned/RAL-1")
+			if err != nil || !strings.Contains(item.Name, "Fix it") {
+				t.Errorf("Read = %+v, %v", item, err)
+			}
+		})
 	}
 }

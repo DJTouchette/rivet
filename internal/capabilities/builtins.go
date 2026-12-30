@@ -252,10 +252,12 @@ func Builtins() []Capability {
 			Name:        "vaulty.remove",
 			Kind:        KindTool,
 			Description: "Remove a secret from the vault",
-			Command:     []string{"vaulty", "remove"},
-			Output:      "text",
-			Safety:      SafetyLevelDangerous,
-			Builtin:     true,
+			// Approval is the executor's gate on a dangerous capability. Vaulty's
+			// own y/N prompt has no stdin here and would abort every time.
+			Command: []string{"vaulty", "remove", "--yes"},
+			Output:  "text",
+			Safety:  SafetyLevelDangerous,
+			Builtin: true,
 		},
 		{
 			Name:        "vaulty.exec",
@@ -278,7 +280,7 @@ func Builtins() []Capability {
 		{
 			Name:        "vaulty.export-env",
 			Kind:        KindTool,
-			Description: "Export secrets as environment variables",
+			Description: "Export secrets as environment variables, with values redacted",
 			Command:     []string{"vaulty", "export-env"},
 			Output:      "text",
 			Safety:      SafetyLevelGuarded,

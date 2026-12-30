@@ -1,71 +1,52 @@
 # Rivet
 
-Your AI coding agent is smart. It's also completely clueless about your project.
+Rivet gives AI coding agents the things about your project they can't find by reading the code: the rules the business decided, the gotchas your team learned, and safe commands for real tasks.
 
-It doesn't know that a critical retry workflow is split across two services. It doesn't know that a database trigger fires two queries and will absolutely ruin your day if you touch it wrong. It doesn't know your team's conventions, your pain points, or that one migration script that must never run on Tuesdays.
+It is an MCP server for Claude Code and Codex, plus a CLI for you and your CI. Everything it knows is markdown and YAML in `.rivet/`, reviewed and versioned with your code.
 
-So it improvises. It guesses at SQL. It greps around hoping to stumble on the right file. It reinvents your deploy script from scratch every single time.
+| You get | What it does |
+|---------|--------------|
+| [Business rules](#business-rules) | Rules the code must keep, approved by people and checked in CI |
+| [Context docs](#context-docs) | What an agent should know before touching an area |
+| [Learnings](#learnings) | What agents discover, kept for the next session |
+| [Test selection](#test-selection) | The tests a change needs |
+| [Database schema](#database-schema) | Tables, indexes and queries, read-only |
+| [Secrets](#secrets) | Using API keys without putting them in the agent's context |
+| [Project commands](#project-commands) | Your own CLI, exposed as tools |
 
-Rivet fixes this.
+Rivet doesn't offer code search. Agents already do that well.
 
-## What It Actually Does
-
-Rivet is an MCP server that sits between Claude Code and your project. It gives the AI what it can't get by reading the code:
-
-1. **Business rules** the code must keep, ratified by you and enforced in CI
-2. **Domain knowledge** that persists across sessions and improves over time
-3. **Real tools** instead of shell improvisation
-4. **Guardrails** so it doesn't do something profoundly stupid at 2am
-
-It doesn't search your code. Agents already do that well. What they can't find by searching is what the business decided, and that's the part Rivet holds.
-
-The domain knowledge isn't static docs you write once and forget. It's a living system. Claude learns things while working, writes them down in the right place, and the next session starts smarter. The docs grow, get pruned when they're too long, and self-organize over time.
-
-You seed it once. After that, it maintains itself.
-
-## Quick Start
+## Quick start
 
 ```bash
-# Install rivet and its friends
 go install github.com/djtouchette/rivet/cmd/rivet@latest
-go install github.com/djtouchette/witness/cmd/witness@latest
-go install github.com/djtouchette/vaulty/cmd/vaulty@latest
-go install github.com/djtouchette/rally/cmd/rally@latest
 
-# Initialize in your project
 cd your-project
 rivet init
+```
 
-# Let Claude scaffold context docs from your codebase
-# (run this inside Claude Code)
+This needs Go 1.25+ and a C compiler (the code parsers use CGo). Prebuilt binaries for Linux, macOS and Windows are on the [releases page](https://github.com/djtouchette/rivet/releases). Test selection and secrets are built in, so there is nothing else to install.
+
+`rivet init` sets up Claude Code by default, or whichever agent the project already uses. Choose with `--provider claude`, `codex` or `both`.
+
+Then, in Claude Code, run:
+
+```
 /rivet-setup
 ```
 
-That's it. Open Claude Code and the MCP server starts automatically. Claude now has project-aware tools, your domain knowledge, and a feedback loop that gets smarter with use.
+It drafts context docs from your codebase. Review them, commit `.rivet/`, and run `rivet doctor` if anything seems off.
 
-## Business Rules (Intent)
+## Business rules
 
-This is the heart of Rivet: the business rules your code must keep, written down where agents and CI both hold the code to them.
-
-Context docs (below) are **descriptive**: they explain the code. When the code and a domain doc disagree, the doc is what's out of date. Intent docs are the **prescriptive** tier, the business rules the code is judged against. When the code and an intent rule disagree, the code is the defect, or the business changed its mind. Only a person decides which.
-
-```
-.rivet/intent/
-  domains/<domain>.md        ← rules for one domain (billing, orders)
-  cross-cutting/<topic>.md   ← rules that apply everywhere (money, privacy)
-  proposals/                 ← agent-drafted rule changes, never loaded
-                               until a person approves them
-```
-
-Each rule is a bullet with a stable ID. The section it sits under decides how strictly it's held: breaking an **invariant** is a defect, while a **policy** is a business decision that may change.
+Rules live in `.rivet/intent/`. They are requirements: when the code and a rule disagree, the code is wrong unless a person says the rule changed.
 
 ```markdown
 ---
-tags: [billing, invoice, dunning]
+tags: [billing, invoice]
 owner: finance
-last_ratified: 2026-10-01      # when a person last confirmed these
-prefix: BIL                    # every rule ID must use it
-# related_paths: inherited from .rivet/context/domains/billing.md unless set
+last_ratified: 2026-10-01
+prefix: BIL
 ---
 
 # Billing — intent
@@ -77,495 +58,169 @@ prefix: BIL                    # every rule ID must use it
 ## Policies
 - **BIL-010** Dunning reminders start 14 days after the due date.
   why: finance's collection policy
-- **BIL-011** Invoices over 10,000 EUR need a second approver.
-  why: fraud control
-  enforced: manual — finance ops approve in the ERP
-
-## Retired
-- ~~**BIL-003**~~ Invoices are emailed as PDFs.   ← kept so the ID is never reused
 ```
 
-Code and tests point at the rule they enforce with a marker comment in any language. A marker in a test file means the test proves the rule holds:
+Breaking an **invariant** is a defect. A **policy** is a business decision that may change. Start a file with `rivet intent scaffold billing`.
+
+Code that enforces a rule says so in a comment, and so does the test that proves it:
 
 ```go
 // rivet:intent BIL-001
-if inv.Issued { return ErrIssued }
+if inv.Issued {
+	return ErrIssued
+}
 ```
 
-```ts
-// rivet:intent BIL-001, BIL-002 — totals reconcile after edits
-test("issued invoices are immutable", ...)
-```
+**In CI,** `rivet intent check` fails when an invariant has no marker, or when a marker names a rule that doesn't exist or was retired. Untested invariants are warnings; `--strict` fails on those too. When adopting rules in an existing codebase, `enforced: pending` marks a known gap so it doesn't block the build.
 
-**CI enforces it.** `rivet intent check` (and the existing `rivet context lint`) fails when:
+**While working,** agents look up the rules for a file before changing it. `rivet intent affected` lists the rules a change touches and the tests that prove them, and `witness.select` adds the same list to its answer.
 
-- an invariant has no marker anywhere
-- a marker names a rule that doesn't exist, or one that was retired
-- two rules share an ID
+### Agents propose, people approve
 
-Untested invariants and unmarked policies are warnings, which `--strict` also fails on. A known gap can be declared with `enforced: pending`, which downgrades it to a warning, so adopting intent in an existing codebase doesn't have to block the build on day one. Markers are found with `git grep`, so untracked files count and gitignored ones don't. Markdown, `.rivet/`, `testdata/`, `node_modules/` and `vendor/` are never scanned; add more globs with `intent.exclude` in config.
-
-**Agents see rules as requirements.** `rivet.context-recommend` lists matching rules first, in their own section, ahead of the descriptive docs. `rivet.intent` answers four questions: which rules govern this file (`path`), what one rule says and where it's enforced (`id`), which rules are relevant to a task (`query`), and which rules my change touches (`changes`/`since`/`staged`).
-
-**Agents write rules; people ratify them.** An agent can add, amend or retire a rule. It does that with `rivet.intent-propose`, never by editing `.rivet/intent/`. The tool writes a complete, ready-to-apply draft to `.rivet/intent/proposals/`: the rule text, its class, the business reason, and the next free ID. Nothing in that folder is loaded as a rule.
-
-When you want it applied, the agent calls `rivet.intent-approve`. Rivet then asks **you** directly through MCP elicitation: Claude Code or Codex shows a confirmation prompt with the exact diff to the intent doc, and you answer yes or no. The prompt goes from the server to you, so the model never sees or answers it, and nothing the agent passes can approve on your behalf. A client that can't show such a prompt is refused rather than approved silently. There is deliberately no command-line approve, because anything a shell can run, an agent can run.
+An agent can draft a new or changed rule, but the draft has no effect until you approve it. Rivet asks you directly, through a prompt in your MCP client that shows the exact diff. The agent can't see or answer that prompt, and a client that can't show one is refused. There is no command-line approve, because an agent could run it.
 
 ```bash
-rivet intent proposals                       # what's waiting
-rivet intent review add-bil-012-46d767       # the exact diff to the intent doc
-rivet intent reject add-bil-012-46d767 --reason "covered by BIL-001"
-# to approve: ask the agent; you confirm in your client's prompt
+rivet intent proposals          # what's waiting
+rivet intent review <name>      # the exact change
+rivet intent reject <name> --reason "covered by BIL-001"
 ```
 
-- **You can change the wording first.** Edit the proposal file before approving, and approval applies what the file says at that moment.
-- **Approval won't overwrite a newer decision.** It refuses a draft written against a rule that has changed since, before you're even prompted. It also refuses if the doc was edited between your review and your approval.
-- **Approving records it.** It writes the doc, sets `last_ratified`, and archives the proposal in `proposals/archive/` with your git identity and the client you confirmed in. Rejecting archives it with your reason.
-- **Unreviewed drafts are visible in CI.** Pending proposals show as `open-proposal` warnings, so `--strict` CI fails on a branch carrying drafts nobody has decided on.
-- **An approved rule is enforced from then on.** A newly approved invariant fails the check until code and tests are marked as enforcing it.
-- **It works in Codex too.** Verified against Codex 0.160.1:
-  - In the interactive TUI, Codex first asks you to allow the `rivet.intent-approve` call. It then shows Rivet's form (the diff plus an approve question), and your answer goes back to Rivet.
-  - `codex exec` refuses the call outright, because its approval policy is "never".
-  - With `--dangerously-bypass-approvals-and-sandbox`, Codex declines Rivet's prompt, because nobody is there to answer it.
+This doesn't stop an agent with file access from editing `.rivet/intent/` itself. Protect that path with code review, for example with a `CODEOWNERS` entry.
 
-  Rivet's read-only tools (`rivet.intent`, `rivet.context-*`, witness) carry MCP's `readOnlyHint`, so they run under `codex exec`, which otherwise refuses every MCP call.
-- **It doesn't stop direct file edits.** An agent with file access can still edit `.rivet/intent/` directly, as can anyone. Protect that path with code review, for example a `CODEOWNERS` entry for `.rivet/intent/`.
+## Context docs
 
-**Diff-aware test selection.** `rivet intent affected` (or `--since main`, or `--staged`) lists every rule a change touches: rules marked in changed files, rules whose doc governs a changed file, markers added or removed, and edits to the rule text itself (with before and after). It also lists the tests marked for those rules. When witness selects tests over MCP, the same list is added as a second content block, so the tests that prove a business rule still holds get run even when no import graph connects them to the change.
-
-```bash
-rivet intent scaffold billing          # skeleton with Invariants/Policies/Retired
-rivet intent check                     # coverage table; non-zero exit on errors
-rivet intent for services/billing/invoice.go
-rivet intent show BIL-001              # the rule, plus where it's enforced and tested
-rivet intent affected --since main     # rules this branch touches + their tests
-rivet intent proposals                 # agent-drafted changes waiting on you
-```
-
-## The Context System
-
-Rules say what the code must do. Context docs explain how it does it, and what bites.
-
-They live in `.rivet/context/` and come in three flavors:
+Context docs explain how the code works and what bites. They are short, curated markdown files:
 
 ```
 .rivet/context/
-  domains/         ← business areas (orders, auth, scheduling)
-  modules/         ← technical subsystems (search, data-sync)
-  paradigms/       ← cross-cutting patterns (caching, event handling)
+  domains/      business areas (orders, auth)
+  modules/      technical parts (search, sync)
+  paradigms/    patterns used everywhere (caching, events)
 ```
-
-Each doc has frontmatter linking it to relevant files and tags:
 
 ```markdown
 ---
 tags: [orders, invoicing, retries]
 related_paths:
-  - backend/Handlers/Workflow/**
-  - clients/web/src/pages/Invoices/**
+  - services/orders/**
 ---
 
-# Orders & Invoicing
-
-## Overview
-Handles invoice generation, retry logic, and failure handling...
-
-## Failure modes
-- Retries stop silently after the third attempt. Nothing alerts.
+# Orders
 
 ## Gotchas
-- Retry logic is split between the scheduler and the adapter
-- Status names in the DB don't match the API. Obviously.
+- Retry logic is split between the scheduler and the adapter. See [[payment-retry]].
 ```
 
-Context docs are the **curated** tier: deliberately edited, kept short, reviewed. Claude doesn't scribble in them mid-task — raw findings land in a separate capture layer and get promoted in later, on purpose. That's [the feedback loop](#the-feedback-loop).
+Given a task, `rivet.context-recommend` returns the rules that apply, then the best-matching docs with the passages that matter quoted. Long docs are returned by section or page, so they don't flood the context window.
 
-Context docs are exposed as MCP resources, so Claude can pull the right domain knowledge before making changes. The recommendation engine scores docs by tag matches, file path globs, and keyword relevance, so Claude doesn't have to guess which context to read.
+**Docs are kept honest.** `rivet context lint` finds dead paths, broken `[[links]]`, unfilled placeholders, stale reviews, and topics missing from a doc's tags.
 
-Recommend returns content, not just names. Below the ranked docs it quotes the passages that best match the query (a bullet or paragraph, labelled with its document and heading path) within a token budget (`--budget`, default 6000). Body text is scored section by section, so a short doc whose one section states the answer is not outranked by a 70 KB doc that mentions every query word somewhere.
+**Structure is generated.** `rivet context refresh` writes each domain's files, exported symbols and dependencies into its doc, and lint fails when that section falls behind the code. `rivet.map` shows every domain and how they connect. Dependencies come from imports, so links over HTTP, queues or shared tables don't appear.
 
-`context show` never returns more than 8000 tokens. A larger doc returns its outline (headings with sizes) and the opening sections, and says how to get the rest: `--section "<heading>"` for one section with its subsections, `--page N` to page through. The MCP tool takes the same `section` and `page` arguments. A whole large doc used to overflow Claude Code's tool-output limit, or lose its middle to Codex's head-and-tail truncation.
-
-### Linking Docs Together
-
-Docs cross-reference each other with `[[doc-name]]`, the same syntax Obsidian uses. An alias works too: `[[payment-retry|the retry scheduler]]`.
-
-```markdown
-Retries are owned by the scheduler — see [[payment-retry]] before changing this.
-```
-
-`rivet context show` and `rivet.context-show` append the resolved links to whatever they print, so a reader gets the names to look up next and an agent gets the exact argument to pass. Links inside code fences and backticks are ignored, so documenting the syntax doesn't create a dependency on a doc named `example`.
-
-`rivet context lint` validates every link. A typo'd `[[link]]` is otherwise invisible, because plain markdown renders it as literal text.
-
-### Keeping Docs Honest
-
-`rivet context lint` is the thing that stops a context doc from quietly becoming a lie. It checks curated docs for missing tags, paths, owner and review date; runbooks for triggers, owner and a `last_tested` that isn't ancient; and every doc for placeholder sections left unfilled, backtick-quoted paths that no longer exist, broken `[[links]]`, and two docs sharing a name (which makes lookup ambiguous). It also holds each [Structure section](#structure-tracking) to the code.
-
-It also flags **untagged themes** — a subject the body dwells on that no tag covers. Tags are how retrieval learns what a doc is about, and they're the part nobody re-reads: prose gets rewritten, frontmatter gets written once. A doc drifts until it's genuinely about something its tags never mention, and then it simply stops being findable by that thing. Running this on rivet's own docs turned up a schema doc that said "snapshot" thirteen times and never tagged it. Wiki docs are free-form and often imported, so only the universal rules apply. Code-extracted docs are exempt from frontmatter rules — a `rivet:context` comment has nowhere to put an owner.
-
-It exits non-zero on errors, or on anything at all with `--strict`, so it belongs in CI:
-
-```yaml
-- run: rivet context lint --strict
-```
-
-Rivet runs exactly that on itself.
-
-### Context Docs in the Code Itself
-
-Some context belongs next to the line it's about. Two in-repo forms feed the same retrieval engine, extracted deterministically:
-
-**`rivet:context` comments** — in any of 25+ languages. A marked comment directly above a declaration attaches to that symbol; `rivet:context(SymbolName)` attaches explicitly; otherwise it's file-level.
+**Notes can live in the code.** A `rivet:context` comment, or a file in a `.context/` folder beside the source, is included in recommendations:
 
 ```go
 // rivet:context
-// Never call this inside a transaction — the retry
+// Never call this inside a transaction. The retry
 // scheduler owns rollback.
 func ProcessPayment(o Order) error {
 ```
 
-**`.context/` sidecar markdown** — one doc per source file, named after it:
+### Wiki and runbooks
 
-```
-src/orders/
-  handler.go
-  .context/
-    handler.md      ← context doc for handler.go
-```
+- **Wiki:** longer reference docs. Put them in `.rivet/wiki/`, or point `context.wiki_paths` at docs you already have. They rank below context docs.
+- **Runbooks:** steps for "what do I do when X happens?", in `.rivet/runbooks/`, found by symptom with `rivet runbook find payments are failing`. Agents can draft one, but it can't be found until a person runs `rivet runbook promote`.
 
-These show up in `rivet.context-recommend` (weighted just below curated context docs, above wiki) and as `rivet://code/...` resources.
+### Semantic search over docs (optional)
 
-### Structure Tracking
-
-A domain doc has two halves. People write what the code can't tell you: the overview, failure modes, gotchas. Rivet writes the rest, the part that goes stale fastest. Each doc in `.rivet/context/domains/` carries a generated section:
-
-```markdown
-<!-- rivet:structure -->
-## Structure
-
-_Generated from the code by `rivet context refresh`. Edits here are overwritten._
-
-- **Depends on:** customers, payments
-- **Used by:** api
-
-`src/orders/`
-
-- `handler.go`: `Handler`, `NewHandler`
-- `repo.go`: `Repo`, `Order`
-<!-- /rivet:structure -->
-```
-
-- **`rivet context refresh`** rewrites that section from the code, in every domain doc or just the ones you name. Nothing outside the markers changes, and `last_reviewed` is left alone.
-- **`rivet context lint`** fails when a section no longer matches the code, and warns about directories no domain or module doc covers. The checks start once any domain doc has the section, so upgrading won't break your CI.
-- **`rivet.map`** (or `rivet context map`) shows every domain at once: where it lives, what it depends on, what uses it, and what nobody has claimed. It reads the code on each call; on a project with thousands of files that changed since the last full index, it answers from a quicker index and says its connections may lag.
-
-A domain owns the files its `related_paths` cover. When two docs cover a file, the more specific directory wins; naming a single file marks it as related without taking it from the domain that covers its directory. Tests, vendored code and generated code are left out. Keep anything else out with `context.structure_ignore` in `.rivet/config.yaml`.
-
-Dependencies come from imports, so two domains that only meet over HTTP, a queue or a shared table won't show as connected. Where some imports can't be resolved, the section says so.
-
-### Semantic Retrieval (optional)
-
-By default, recommendation is **lexical** — it matches on shared words, tags, and paths. That misses conceptually-related docs that don't share vocabulary ("how do I authenticate" vs. a doc titled "OAuth setup"). Turn on **semantic retrieval** to add an embedding-based signal on top of the lexical ones. It's purely additive: with nothing configured, behavior is unchanged.
-
-**Fastest path** — works with the stock binary, nothing leaves the box:
+By default, docs are matched on words, tags and paths. Embeddings also find docs that use different words from the question:
 
 ```bash
-ollama serve &                           # if it isn't already running
-ollama pull nomic-embed-text             # the daemon alone is not enough
+ollama pull nomic-embed-text        # with the Ollama daemon running
 export RIVET_EMBED_BACKEND=ollama
-rivet context index                      # embeds docs into .rivet/embeddings/
-rivet doctor | grep semantic             # confirms the backend actually answers
+rivet context index                 # writes .rivet/embeddings/, safe to commit
+rivet doctor                        # confirms the backend answers
 ```
-
-Measured on a 13k-file C# repo, this is worth most on exactly the queries lexical handles worst — the ones you ask before you know the codebase's vocabulary:
-
-| Query | Lexical | Semantic |
-|---|---|---|
-| "what happens when a lab result comes back" | 0.21 | 0.46 |
-| "where does the nightly billing run start" | 0.21 | 0.45 |
-| "how do we stop a certificate being issued twice" | 0.16 | 0.41 |
-
-**Backends** (set via environment — the API key is a human/CI concern, never an MCP tool argument, so the agent gets retrieval, not the credential):
 
 | Variable | Meaning |
-|---|---|
-| `RIVET_EMBED_BACKEND` | `ollama` \| `openai` \| `onnx` (unset = disabled) |
-| `RIVET_EMBED_MODEL` | model name, or path to a local ONNX model dir |
-| `RIVET_EMBED_BASE_URL` | override API/daemon base URL |
-| `RIVET_EMBED_API_KEY` | bearer token for an HTTP API |
+|----------|---------|
+| `RIVET_EMBED_BACKEND` | `ollama`, `openai` (any compatible API; sends doc text to it) or `onnx` (needs a build with `-tags onnx`) |
+| `RIVET_EMBED_MODEL` | Model name, or a local ONNX model directory |
+| `RIVET_EMBED_BASE_URL` | A different API or daemon address |
+| `RIVET_EMBED_API_KEY` | Key for an HTTP API |
 
-- **`ollama`** — local [Ollama](https://ollama.com) daemon (`nomic-embed-text`). No keys, no egress, no build. Needs the daemon running *and* the model pulled.
-- **`openai`** — OpenAI or any OpenAI-compatible `/v1/embeddings` endpoint (`text-embedding-3-small`). Embedding a corpus costs pennies, but text leaves the box.
-- **`onnx`** — bundled local model, fully offline with no daemon at all. Built with `-tags onnx`; needs the ONNX Runtime library and a model dir (`model.onnx` + `vocab.txt`, e.g. `bge-small-en-v1.5`). The default build falls back to lexical if it's absent.
+Set these in the `env` block of `.mcp.json` as well, because the MCP server may not inherit your shell's variables. If the backend fails, Rivet falls back to word matching and says so.
 
-`rivet context index` writes a deterministic, **git-committable** cache (`.rivet/embeddings/manifest.json` + `vectors.bin`) — commit it so retrieval works offline without re-embedding. Re-running only embeds new or changed content; switching models invalidates the cache automatically. Long docs (a wiki) are chunked into overlapping passages, and a doc scores by its best-matching chunk. At query time only the query is embedded (one tiny call); matched docs gain a `semantic-match` signal in the output.
+## Learnings
 
-**When it breaks, it says so.** A dead or misconfigured embedder never takes retrieval down — it falls back to lexical — but the fallback is announced rather than silent: `rivet context recommend` warns on stderr, the MCP response carries a caveat so the agent knows its ranking is degraded, and `rivet doctor` contacts the backend rather than trusting the env var. Two failures worth knowing about specifically: setting `RIVET_EMBED_BACKEND` in your shell does **not** reach the MCP server Claude Code spawns (put it in `.mcp.json`'s `"env"` block), and the cache key includes the base URL, so pointing `RIVET_EMBED_BASE_URL` at a different host invalidates every cached vector.
+When an agent finds something non-obvious, it records it with `rivet.learn`. Each entry is one small file in `.rivet/learnings/`, so parallel sessions don't collide.
 
-### Wiki & Runbooks
+Learnings aren't context docs yet. `/rivet-promote-learnings` reviews the log, merges what is worth keeping into the right doc, and archives the rest. Rivet reminds you when the log gets long.
 
-Context docs are the *curated, code-adjacent* tier — "what must I know to change this code safely?" Two more tiers cover the rest of what devs and agents need, and both feed the same retrieval engine (and semantic index):
+## Test selection
 
-**Wiki** (`.rivet/wiki/`) — free-form reference and narrative: onboarding, architecture, the "why" behind decisions. Point rivet at docs you already have instead of re-authoring them — set `wiki_paths` in `.rivet/config.yaml` to a `docs/**` tree or a checked-out Azure DevOps wiki (which is just a git repo of markdown):
+[Witness](https://github.com/djtouchette/witness) is built in. It uses imports, test names and git history to find the tests for a change.
 
-```yaml
-context:
-  wiki_paths:
-    - "../project.wiki/**"   # your team pulls the latest; rivet just reads it
-    - "docs/**"
-```
+| Tool | Returns |
+|------|---------|
+| `witness.select` | Tests for the changed files, ranked |
+| `witness.staged`, `witness.since` | The same for staged changes, or since a git ref |
+| `witness.run` | The commands to run, one per line. **It doesn't run them** |
 
-Wiki docs show up in `rivet.context-recommend`, ranked *below* curated context so they augment rather than outrank it.
+Run every line that `witness.run` returns. An empty result means nothing was selected, not that nothing needs testing, so run the full suite in that case.
 
-**Runbooks** (`.rivet/runbooks/`) — actionable, trigger-keyed procedures: "what do I DO when X happens?" They have their own tool because they're reached deliberately, by symptom:
+In a shell, `rivet witness run` does run the tests.
 
-```bash
-rivet runbook find payments are failing      # → the matching procedure, by trigger
-rivet runbook list                            # what's covered
-```
+## Database schema
 
-```markdown
----
-title: Payment webhook backlog recovery
-triggers: [payments failing, webhook queue backlog]   # ← how it's found
-severity: high
-owner: payments-team
-last_tested: 2026-05-01                                # runbooks rot dangerously
----
-## Steps  ## Verification  ## Rollback  ## Escalation
-```
+Rivet reads your database's catalog and statistics, your migration files, and the SQL in your code. It never reads table data.
 
-Agents get a matching `rivet.runbook` tool (find-by-symptom / list) — runbooks are **guidance**, so any commands in them run through the agent's normal, overseen tools, never auto-executed. An agent that works through a novel operational problem can draft a runbook (`rivet.runbook-draft` → `.rivet/runbooks/drafts/`), but a draft is **never retrievable until a human reviews and promotes it** (`rivet runbook promote`) — a wrong runbook followed under pressure is worse than none. `rivet context lint` flags runbooks missing `triggers`/`owner` or with a stale/absent `last_tested`.
-
-`rivet init` ships a couple of starter runbooks for operating rivet itself — including **Enable semantic search**, a step-by-step setup an agent can find (`rivet.runbook find "set up embeddings"`) and follow on a fresh, lexical-only install to turn on the embeddings above, with a symptom→cause table for the ways it fails. Runbooks are yours to edit once written: `rivet update` never overwrites one you've changed, but it does tell you when your copy differs from the version rivet now ships.
-
-### The Feedback Loop
-
-This is where it gets interesting.
-
-```
-You start a task
-    → Claude asks rivet which business rules govern the files involved
-    → Reads the orders domain doc, finds the gotchas
-    → Saves 10 minutes of blind exploration
-    → Discovers something new during the task
-    → Claude calls rivet.learn → one small file in .rivet/learnings/
-    → The log accumulates entries
-    → /rivet-promote-learnings reviews them, merges the good ones
-      into context docs, archives the rest
-    → Next session starts with better knowledge
-```
-
-Capture and curation are deliberately **two separate layers**, because they want opposite things. Capture should be cheap and always-available; curation should be picky.
-
-**Capture — `.rivet/learnings/`.** One file per entry, named `YYYY-MM-DD-<slug>-<id>.md` — so two agents recording findings at the same moment never collide on a shared section. Claude writes them with `rivet.learn` (title and observation required, everything else optional); you write them with `rivet learnings add`:
-
-```markdown
----
-title: ServiceRenderedInsertTrigger fires 5 queries per insert
-date: 2026-04-01
-confidence: high
-suggested_doc: orders            # a hint, not a decision
-related_paths:
-  - backend/Handlers/Workflow/**
-promoted: false                  # ← the whole state machine
----
-
-# ServiceRenderedInsertTrigger fires 5 queries per insert
-
-## Observation
-## Impact
-## Recommendation
-```
-
-**Curation — `/rivet-promote-learnings`.** A separate, deliberate pass. It walks the active entries and decides, one by one: promote, merge with a sibling entry, or archive. Promoting means the content gets merged into the right context doc as a concise bullet and the entry is stamped `promoted: true` / `promoted_to: <doc>` (`rivet learnings promote <name> --to <doc> --archive`, which can also move the file into `.rivet/learnings/archive/`).
-
-Not every learning earns permanence. Most don't. `promoted: true` is what keeps a reviewed entry from being re-litigated every session, and it's what the "your log is getting long" nudge counts against.
-
-The context files are just markdown in `.rivet/context/`, and so is the learning log. You can read them, edit them, commit them. They're not magic. They're documentation that happens to maintain itself.
-
-### The Nudging System
-
-Rivet doesn't just provide tools. It shapes how Claude uses them. The instructions it sends on connect put the business rules first, and test selections come back with the rules your change touches.
-
-**A learning log with a real backlog of un-promoted entries:** "Time to review. Run `/rivet-promote-learnings`."
-
-It comes from the MCP server itself, and keeps the rhythm going: check the rules, investigate, record what you found, promote what mattered.
-
-## MCP Support
-
-`rivet serve` speaks MCP over stdio, in both of the protocol's eras from one process:
-
-- **2026-07-28**, where every request carries its own version and capabilities. `rivet.intent-approve` asks you through an `input_required` result.
-- **2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05**, negotiated through `initialize`. Approval uses `elicitation/create`, which needs 2025-06-18 or later.
-
-The client picks; there is nothing to configure.
-
-## Schema: Database Intelligence
-
-Read-only database awareness for the live DB plus your migrations and application code.
-
-- Connects over `database/sql` (pgx for Postgres, go-mssqldb for MSSQL) — only ever reads system catalogs and stats views
-- Reconstructs a static schema from on-disk migrations when no DB is reachable
-- Extracts SQL queries from C# (Dapper), Go (`database/sql`/sqlx/pgx), Python (psycopg/SQLAlchemy) and Node (pg/knex/prisma/tagged-template) sources
-- Detects **unused** indexes from `pg_stat_user_indexes` / `sys.dm_db_index_usage_stats`
-- Detects **redundant** indexes (column prefix of another index on the same table)
-- Suggests **missing** indexes by combining engine hints (`sys.dm_db_missing_index_details`, pg_qualstats) with WHERE/JOIN/ORDER BY columns found in code
-- Reports **coverage** — which queries hit which tables and whether their predicates land on an index
-
-Configure connections in `.rivet/config.yaml`:
+It can describe tables, find unused, redundant or missing indexes, list slow queries, and show which of your queries have an index behind them. It supports PostgreSQL and SQL Server, and works from migrations alone when there is no database to reach.
 
 ```yaml
+# .rivet/config.yaml
 schema:
   databases:
     - name: prod
-      engine: postgres          # postgres | mssql
+      engine: postgres            # or mssql
       host: db.example.com
       user: readonly
-      password: ${SCHEMA_PW}
+      password: ${SCHEMA_PW}      # read from the environment
       database: production
       default: true
   migrations:
     dir: ./db/migrations
-    dialect: postgres
   code_scan:
-    roots: [./src, ./backend]
-    languages: [csharp, go]      # optional filter
-  cache:
-    max_age: 24h                 # snapshots older than this get re-read
+    roots: [./src]                # C#, Go, Python and Node
 ```
 
-Catalog reads are cached to a local snapshot so repeated questions don't dial
-your database. Snapshots expire after `max_age` (default 24h — DDL moves per
-deploy, but index-usage counters drift continuously, and an "unused index"
-verdict describing last week's traffic is worse than useless). Every command
-tells you how old its snapshot is, and says so on stderr in JSON mode so stdout
-stays parseable. If the database is unreachable and a snapshot exists, you get
-the stale data with a warning rather than an error — schema questions are mostly
-still answerable from old data. `rivet schema refresh` forces a re-read.
+Results are cached for 24 hours (`cache.max_age`), and every answer says how old it is. `rivet schema refresh` updates them now.
 
-**Tools exposed via MCP:**
+## Secrets
 
-| Tool | What it does |
-|------|-------------|
-| `schema.overview` | Summary of configured databases + migration status |
-| `schema.tables` | Tables with row estimates and sizes |
-| `schema.describe` | Columns, indexes, FKs for one table |
-| `schema.indexes-list` | Every index in a database |
-| `schema.indexes-unused` | Indexes with zero reads (drop candidates) |
-| `schema.indexes-redundant` | Indexes covered by another on the same table |
-| `schema.indexes-missing` | Engine + code-analysis candidates to add |
-| `schema.queries-extracted` | SQL statements found in app source |
-| `schema.queries-slow` | Top expensive queries from the engine log |
-| `schema.coverage` | Which predicates land on an index |
-| `schema.migrations` | Static schema from SQL migration files |
-| `schema.refresh` | Re-pull catalog snapshots from all databases |
-
-## Witness: Test Selection
-
-Smart test selection based on what actually changed.
-
-- Maps changed files to relevant tests via the dependency graph
-- Scores by distance: direct test > 1-hop import > 2-hop > co-change pattern
-- Knows about Go, Elixir, Python, Ruby, Node, Rust, .NET test frameworks
-- Stops traversing at high-fan-out boundaries so it doesn't suggest your entire test suite
-
-**Tools exposed via MCP:**
-
-| Tool | What it does |
-|------|-------------|
-| `witness.select` | Select tests for changed files (or auto-detect from git diff) |
-| `witness.run` | Same as select, but returns the test commands to execute — **one per line** |
-| `witness.staged` | Select tests for staged changes (pre-commit) |
-| `witness.since` | Select tests since a git ref (PR review) |
-
-Witness fails closed, and the tools inherit that. Four consequences worth knowing before you wire one into a gate:
-
-- **`witness.run` returns one command per line, not one command.** A repo with an Elixir backend and a JS frontend answers with two; run every line and take the worst exit code. Running only the first reports a pass for tests that never ran. Check each line before running it — the runner at the front has to match the files behind it.
-- **A refusal is a non-zero exit, not an empty answer.** When witness has no test runner for a language it prints nothing and exits 1 with the reason on stderr, rather than emit an invocation that looks right and tests nothing. Don't paper over it with a guess.
-- **A narrowed C# run is not a whole-suite pass.** Where it is safe, witness limits `dotnet test` to the affected classes with `--filter`, and `--format plan` reports `coverage: selection` instead of `suites`. Run the line exactly as printed, quotes included.
-- **An empty selection is never a green light on its own.** Treat it as unproven and run the full suite. When the JSON tools carry `summary.unmapped`, `summary.not_indexed` or `summary.analysis_error`, those name what specifically went unaccounted for — but their *absence* proves nothing, because an older embedded witness does not emit them at all.
-
-> Witness is embedded as a **tagged module version** (`internal/witness.PinnedVersion`), not as a `replace` directive on the sibling checkout, so the capability descriptions describe what that build actually does. `internal/witness` has tests that check them against the embedded binary's own `--help`; read them before bumping the pin.
-
-## Vaulty: Secrets Proxy
-
-Secrets proxy for AI agents. The agent gets capabilities, not credentials.
-
-- Injects auth headers, env vars, bearer tokens without exposing values
-- Redacts secrets from all output (raw, base64, URL-encoded)
-- Policy enforcement: this key can only talk to `api.vendor.com`
-- Full audit trail of every request
-
-Claude calls `vaulty.proxy` or `vaulty.exec` and never sees a raw secret.
-
-## Rally: Ticket Sync
-
-Your assigned tickets, synced into local markdown so Claude works from a real backlog instead of guessing what to do next.
-
-- Pulls assigned work items from Jira, Linear, GitHub, and Asana into `.rally/tickets/*.md`
-- Normalizes provider-specific statuses and priorities into one vocabulary
-- Pin tickets to surface them as working context for the agent
-- `start`/`done` push status back to the source system
-- Tokens are brokered through Vaulty — never written to disk
+[Vaulty](https://github.com/djtouchette/vaulty) is built in. An agent can call an API or run a command with a secret, by name, without the value appearing in its context.
 
 ```bash
-rally connect jira            Authorize a provider (tokens go into Vaulty)
-rally sync                    Pull assigned tickets to .rally/tickets/
-rally next                    Highest-priority actionable ticket
-rally start <id>              Mark in-progress, pin it, push status upstream
-rally done <id>               Mark done and unpin
-rally pinned                  List pinned tickets (working context)
+rivet vaulty init
+rivet vaulty set STRIPE_KEY --domains api.stripe.com --commands stripe
+rivet vaulty start
 ```
 
-## Which Tools You Actually Get
+`vaulty.proxy` and `vaulty.exec` need that daemon running, and restarted after you add or change a secret. Policies limit where a secret can go, but a command run with a secret has its real value. Read [Vaulty's security notes](https://github.com/djtouchette/vaulty#security) before trusting it with anything important.
 
-Not all of them, and that's deliberate. Every tool definition is context window spent in every session, before any work happens. Twelve database tools in a project with no database aren't just noise — every call would fail anyway.
+## Project commands
 
-So `witness.*` is always on: it needs no configuration and works in any git repo. `schema.*` and `vaulty.*` are registered only when rivet can see you're using them. A bare project gets 4 built-in tools instead of 22; rivet's own `rivet.*` context tools are there either way.
+If your team has scripts for recurring jobs, expose them as tools so agents use those instead of improvising.
 
-- **`schema.*` (12 tools)** appears once the `schema:` section of `.rivet/config.yaml` names something to read — a database, a migrations dir, or a code-scan root.
-- **`vaulty.*` (6 tools)** appears once a vault exists: `./vaulty.{toml,yaml,yml}`, `.vaulty/`, or `~/.config/vaulty/`.
-
-Detection is a default, not a verdict. The `tools:` section overrides it in either direction:
-
-```yaml
-tools:
-  schema: true     # force on
-  vaulty: false    # force off — omit a key entirely to auto-detect
+```bash
+rivet project init-cli                        # scaffold a CLI (Go or Elixir)
+rivet project register-cli ./bin/projectcli   # or register your own
 ```
 
-Forcing `vaulty: true` is the common case: creating the first vault is a human step (`rivet vaulty init`), so on a fresh project the tools would otherwise stay hidden until after you've bootstrapped it.
-
-## Safety Levels
-
-Every capability has a classification:
-
-| Level | What happens | Examples |
-|-------|-------------|----------|
-| `safe` | Runs automatically | Queries, searches, diagnostics |
-| `guarded` | Environment checks first | Cache refresh, seed data, codegen |
-| `dangerous` | Explicit approval required | Migrations, deploys, backfills |
-
-Policies can also block dangerous operations in specific environments:
+A registered CLI lists its commands through a `rivet-discover` subcommand (or another name, with `--discover`). They are saved in `.rivet/capabilities.yaml`, where you can adjust them:
 
 ```yaml
-policies:
-  - name: no-dangerous-in-ci
-    match:
-      safety: dangerous
-    deny_env: [CI]
-```
-
-## Project CLI Integration
-
-If your project has its own CLI (or you want to build one), Rivet can expose its commands as MCP tools:
-
-```yaml
-# .rivet/capabilities.yaml
 cli: ./bin/projectcli
-
 capabilities:
   - name: db.metrics-summary
     description: Read-only metrics summary
@@ -578,119 +233,110 @@ capabilities:
         required: true
 ```
 
-Claude calls `db.revenue-summary` instead of writing SQL from vibes.
+Registering again updates descriptions and commands. It never loosens a safety level unless you pass `--force`.
 
-## Commands
+### Safety levels
 
-```
-rivet init                    Set up .rivet/, install skills and subagents
-rivet update                  Add any missing Rivet files without overwriting config.yaml
-rivet serve                   Start the MCP server (auto-started by Claude Code)
-rivet sync                    Regenerate CLAUDE.md from your config and context
-rivet doctor                  Check that everything's wired up correctly
-rivet inspect capabilities    List what's registered and its safety level
-rivet project run <cap>       Run a capability from the terminal
-rivet run <args...>           Pass through to your registered project CLI
-rivet context list            List context docs
-rivet context show <name>     Read one (--section <heading>, --page N for large docs)
-rivet context scaffold        Generate starter docs from your codebase
-rivet context refresh         Rewrite each domain doc's Structure section from the code
-rivet context map             Show the domains, where they live and how they connect
-rivet context recommend <q>   "What context is relevant to this task?" (quotes the matching passages)
-rivet context index           Precompute embeddings for semantic recommend (optional)
-rivet runbook find <symptom>  Find the operational runbook for a symptom
-rivet runbook list            List runbooks and their triggers
-rivet runbook draft <title>   Draft a runbook for human review (--steps, --trigger)
-rivet runbook promote <name>  Promote a reviewed draft into an active runbook
-rivet context lint            Check docs for quality, staleness, and broken links
-                              (--strict to fail on warnings too, for CI)
-rivet intent scaffold <name>  Start an intent doc (--cross-cutting, --prefix)
-rivet intent list             Intent docs and their rules
-rivet intent show <doc|ID>    A doc, or one rule with where it's enforced
-rivet intent check            Hold rules against rivet:intent markers (CI gate)
-rivet intent for <path>       The business rules that govern a file
-rivet intent affected         Rules a change touches + tests that verify them
-                              (--since <ref>, --staged, or paths)
-rivet intent proposals        Agent-drafted rule changes awaiting a person
-rivet intent review <name>    The exact change a proposal makes to the doc
-rivet intent reject <name>    Archive it unapplied (--reason)
-                              (approve is MCP-only: you confirm in your client)
-rivet learnings add <title>   Record a learning (--observation required)
-rivet learnings list          Active (un-promoted) entries (--all, --json)
-rivet learnings show <name>   Read one entry
-rivet learnings promote <n>   Mark promoted into a doc (--to, --archive)
-rivet policy status           Show active policies
-rivet policy check <cap>      Evaluate policies against one capability
-rivet schema overview         Configured databases + migration summary
-rivet schema tables           List tables
-rivet schema describe <tbl>   Columns, indexes, FKs for a table
-rivet schema indexes unused   Indexes with zero reads
-rivet schema indexes missing  Missing-index candidates (engine + code)
-rivet schema refresh          Re-pull catalog snapshots
-rivet project init-cli        Scaffold a starter project CLI
-rivet project register-cli    Register your project CLI (--discover, --force)
-rivet project commands        List project CLI commands
-rivet project run <cap>       Run a registered capability
+| Level | Meaning |
+|-------|---------|
+| `safe` | Read-only |
+| `guarded` | Changes something. The CLI prints a warning, and MCP clients are told it writes |
+| `dangerous` | Refused unless the call explicitly approves it |
+
+An agent can set that approval itself, so use your MCP client's permission prompts for anything that must have a person behind it. Policies block commands by environment:
+
+```yaml
+# .rivet/config.yaml
+policies:
+  - name: no-dangerous-in-ci
+    match:
+      safety: dangerous
+    deny_env: [CI]
 ```
 
-### Registering a Project CLI
+## Which tools appear
 
-`register-cli` takes a path in the repo or a bare command name resolved on PATH,
-and asks it for its capabilities:
+Tool definitions take up context in every session, so Rivet only registers the ones you can use.
+
+| Tools | Count | Appear when |
+|-------|-------|-------------|
+| `rivet.*` | 10 | Always |
+| `witness.*` | 4 | Always |
+| `schema.*` | 12 | `schema:` is configured |
+| `vaulty.*` | 6 | A vault exists |
+| Your commands | | You register a project CLI |
+
+To override detection:
+
+```yaml
+# .rivet/config.yaml
+tools:
+  schema: false
+  vaulty: true
+```
+
+`rivet serve` speaks MCP over stdio and supports protocol versions from 2024-11-05 to 2026-07-28. Approving rules needs a client on 2025-06-18 or later that can show prompts.
+
+## In CI
+
+```yaml
+- run: rivet context lint --strict    # docs, structure and rules
+- run: rivet intent check --strict    # rules, with a coverage table
+```
+
+## CLI
+
+| Command | Does |
+|---------|------|
+| `rivet init`, `rivet update` | Set up a project, or add files newer versions ship |
+| `rivet sync` | Updates the Rivet section of `CLAUDE.md` or `AGENTS.md` |
+| `rivet doctor` | Checks the setup |
+| `rivet intent` | Business rules: `for`, `show`, `check`, `affected`, `proposals`, ... |
+| `rivet context` | Context docs: `recommend`, `show`, `lint`, `refresh`, `map`, ... |
+| `rivet learnings`, `rivet runbook` | The learning log and runbooks |
+| `rivet witness`, `rivet schema`, `rivet vaulty` | The built-in tools |
+| `rivet project`, `rivet run`, `rivet policy` | Project commands and policies |
+| `rivet inspect capabilities` | Lists registered tools and their safety levels |
+| `rivet serve` | The MCP server. Your agent starts this |
+
+Every command has `--help`.
+
+### Skills and agents
+
+`rivet init` also adds four skills, and two subagents for Claude Code only:
+
+| | |
+|---|---|
+| `/rivet-setup` | First-time setup, from scaffold to filled-in docs |
+| `/rivet-fill-context` | Fills in scaffolded context docs from the code |
+| `/rivet-promote-learnings` | Reviews the learning log |
+| `/rivet-compact-context` | Trims docs that have grown long or stale |
+| `rivet-explorer` | A read-only subagent for exploring the code |
+| `rivet-investigator` | The same, but it can record learnings |
+
+## How the packages fit together
+
+```
+recon ──► witness ──► rivet ◄── vaulty
+  └─────────────────────▲
+```
+
+- **[Recon](https://github.com/djtouchette/recon)** indexes imports, tests and git history. It is a library here, and you never call it directly.
+- **[Witness](https://github.com/djtouchette/witness)** turns that index into test selections. It also works on its own.
+- **[Vaulty](https://github.com/djtouchette/vaulty)** holds secrets. It also works on its own.
+
+All three are compiled into the `rivet` binary at versions pinned in `go.mod`, so upgrading Rivet upgrades them together.
+
+## Development
 
 ```bash
-rivet project register-cli ./tools/projectcli/projectcli
-rivet project register-cli mix --discover project.rivet_discover
+make build     # bin/rivet
+make test
+make vet
+make install
 ```
 
-`--discover` sets the argv appended to the command (default `rivet-discover`),
-and is persisted, so you pass it once. It exists because not every CLI can host
-a top-level subcommand — a Mix task lives inside the project's namespace.
-
-Re-running refreshes what discovery legitimately owns: description, command and
-output. Safety is only tightened, never loosened — if your CLI now reports a
-looser level than the manifest, it's reported and skipped unless you pass
-`--force`. Typed params you added by hand are never touched, and comments in
-`.rivet/capabilities.yaml` survive.
-
-## Claude Code Skills
-
-Installed by `rivet init`, run them with `/` in Claude Code:
-
-- **`/rivet-setup`** : Full onboarding. `rivet init`, scaffold, fill the placeholder docs, `rivet sync`.
-- **`/rivet-fill-context`** : Fill out placeholder context docs from the code. Overview, key modules, failure modes, gotchas — written for an AI reader, 20-40 lines a doc.
-- **`/rivet-promote-learnings`** : Work the learning log. Promote, merge, or archive each entry; update the target context docs; mark what was promoted.
-- **`/rivet-compact-context`** : Curated layer only. Run `rivet context lint`, trim docs back under ~50 lines, delete gotchas that got fixed, bump `last_reviewed`. It'll point you at `/rivet-promote-learnings` if what you actually wanted was the log.
-
-## Claude Code Agents
-
-Installed by `rivet init` into `.claude/agents/`:
-
-- **`rivet-explorer`**: A strictly read-only investigation subagent. Tool access is limited to Claude read tools plus read-only Rivet MCP tools.
-- **`rivet-investigator`**: The same investigation workflow, but also allowed to call `rivet.learn` to record durable non-obvious findings to the learning log.
-
-## Building
-
-```bash
-make build       # build to bin/rivet
-make test        # run tests
-make vet         # static analysis
-make install     # go install
-```
-
-Requires Go 1.25+.
-
-## The Philosophy
-
-Three rules, in order:
-
-> Prefer explicit project capabilities over ad hoc shell use.
-
-> Deterministic facts first, AI judgment second.
-
-> Context is a built-in primitive, not an afterthought.
-
-The goal isn't to make the AI more autonomous. It's to make it less ignorant.
+To take a new Recon release, move its version in Witness first, then move both here. `internal/witness.PinnedVersion` must match `go.mod`, and tests check the tool descriptions against the embedded Witness.
 
 ## License
 

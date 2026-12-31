@@ -4,8 +4,8 @@ package witness
 // pins, duplicated here so the rest of rivet has a name to point at.
 //
 // Siblings are consumed as module versions, never `replace` directives: a change
-// in ../witness does nothing here until go.mod points at a version with it. That is easy to forget when both repositories are open at once, and
-// the thing it breaks is not the build — it is the capability descriptions in
+// in ../witness does nothing here until go.mod points at a version with it. That is easy to forget when both
+// repositories are open at once, and the thing it breaks is not the build — it is the capability descriptions in
 // internal/capabilities/builtins.go, which are the only account of witness's
 // behaviour an agent ever sees.
 //
@@ -17,4 +17,4 @@ package witness
 // descriptions are written to be true of ANY witness rivet might embed, and
 // TestPinnedVersionMatchesGoMod plus TestDescriptionsOnlyNameFlagsWitnessAccepts
 // hold them to it.
-const PinnedVersion = "v0.7.1-0.20261230185633-9ee76ef7b9d8"
+const PinnedVersion = "v0.7.1"

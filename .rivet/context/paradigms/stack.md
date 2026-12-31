@@ -7,6 +7,7 @@ related_paths:
   - "Makefile"
   - ".goreleaser.yml"
   - ".github/workflows/**"
+  - "scripts/**"
   - "cmd/rivet/**"
 ---
 
@@ -59,11 +60,19 @@ the entire static bar.
 - `internal/context/eval_test.go` is a retrieval quality *ratchet* rather than a
   correctness test — see [[context]] before touching scoring constants.
 
+## Releasing
+
+Actions → **Cut release** → Run workflow tags master and starts `release.yml`,
+which publishes at once, not as a draft. `scripts/cut-release.sh` refuses unless
+CI is green on the newest commit. Notes in `.github/release-notes/<tag>.md`, if
+there are any, go above the commit list. Release recon, then witness, then
+vaulty, and repin each here before releasing rivet.
+
 ## Common patterns
 
 - **Sibling tools are consumed as module versions with no `replace`
-  directives.** Until their next releases, `go.mod` pins
-  pseudo-versions of recon, witness and vaulty. Editing a sibling repo changes nothing
+  directives.** `go.mod` pins released tags of recon,
+  witness and vaulty. Editing a sibling repo changes nothing
   here until `go.mod` points at a version that contains the edit — the most
   common wasted hour in this codebase. Details in [[tool-embedding]].
 - **CGo is mandatory.** All eighteen tree-sitter modules in `go.mod` are marked

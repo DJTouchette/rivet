@@ -82,9 +82,8 @@ in-process unless vaulty stops doing all three.
 
 ## Current Witness pin
 
-Rivet embeds a pseudo-version of Witness: v0.7.0 plus the fix that links tests
-added after the first index and finds the tests of deleted files. Repin to the
-tag once witness is released. Structured `select --format plan` output carries
+Rivet embeds Witness v0.7.1, which links tests added after the first index and
+finds the tests of deleted files. Structured `select --format plan` output carries
 argv/cwd, status, coverage and diagnostics; it is available through CLI and MCP.
 Local Cargo patches widen to every discovered Cargo suite, including workspace
 and package commands, so execution can repeat packages. Unsupported overrides,
